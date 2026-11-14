@@ -235,7 +235,7 @@ async function processMessage(payload: WebhookPayload) {
       instance: barbershop.evolutionInstance,
       apiKey: barbershop.evolutionApiKey,
       to: whatsapp,
-      message: "¡Gracias! Avisándole a tu barbero para registrar tu corte. ✂️",
+      message: "¡Gracias! Avisándole a tu peluquero para registrar tu corte. ✂️",
     }).catch((err) => console.error("[WA Reply] Error:", err));
 
     // PRIORIDAD 2: Enviar notificaciones push al barbero en segundo plano (no bloquea)
