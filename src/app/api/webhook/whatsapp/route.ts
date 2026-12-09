@@ -21,6 +21,8 @@ interface WebhookPayload {
   data: {
     key: {
       remoteJid: string;
+      remoteJidAlt?: string;
+      addressingMode?: string;
       fromMe: boolean;
     };
     message: {
@@ -68,9 +70,21 @@ async function processMessage(payload: WebhookPayload) {
     return;
   }
 
-  // Extraer número de teléfono
-  const remoteJid = payload.data.key.remoteJid;
-  const whatsapp = remoteJid.replace("@s.whatsapp.net", "");
+  // Ignorar mensajes de grupos
+  const rawRemoteJid = payload.data.key.remoteJid || "";
+  if (rawRemoteJid.endsWith("@g.us")) {
+    return;
+  }
+
+  // Extraer número de teléfono real:
+  // En WhatsApp con addressingMode="lid", remoteJid viene como "<lid>@lid"
+  // y el teléfono real viene en remoteJidAlt ("593...@s.whatsapp.net").
+  const remoteJidAlt = payload.data.key.remoteJidAlt || "";
+  const resolvedJid =
+    rawRemoteJid.endsWith("@lid") && remoteJidAlt.includes("@s.whatsapp.net")
+      ? remoteJidAlt
+      : rawRemoteJid;
+  const whatsapp = resolvedJid.replace("@s.whatsapp.net", "").replace(/@lid$/, "");
 
   // Buscar barbería usando la instancia del webhook
   const evolutionInstance = payload.instance;
