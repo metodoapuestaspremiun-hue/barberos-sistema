@@ -132,9 +132,15 @@ async function processMessage(payload: WebhookPayload) {
   });
 
   // --- FLUJO DE CHECK-IN ---
-  // Validar que el mensaje contenga EXACTAMENTE el código de caja activo de la barbería
+  // Se reconoce el check-in si:
+  //  - el mensaje trae el código de caja vigente (QR en pantalla / link /c/), o
+  //  - el mensaje tiene el formato del QR ("mi código de caja es XXXX").
+  // Lo segundo permite que un QR YA IMPRESO (con un código viejo) siga funcionando
+  // para siempre, aunque el código dinámico haya rotado.
   const currentCode = barbershop.currentBoxCode?.toUpperCase() || "";
-  const isCheckInMessage = currentCode.length > 0 && messageText.toUpperCase().includes(currentCode);
+  const hasCurrentCode = currentCode.length > 0 && messageText.toUpperCase().includes(currentCode);
+  const looksLikeCheckin = /c[oó]digo\s+de\s+caja\s+es\s+[A-Za-z0-9]{4}\b/i.test(messageText);
+  const isCheckInMessage = hasCurrentCode || looksLikeCheckin;
 
   // Extraer nombre público del perfil de WhatsApp (pushName)
   const pushName = (payload.data as any)?.pushName || null;
