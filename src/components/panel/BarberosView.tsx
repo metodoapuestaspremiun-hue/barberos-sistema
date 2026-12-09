@@ -198,7 +198,7 @@ export default function BarberosView({
       }
     };
 
-    interval = setInterval(refreshCode, 12000);
+    interval = setInterval(refreshCode, 8000);
 
     const handleVisibility = () => {
       if (!document.hidden) refreshCode();

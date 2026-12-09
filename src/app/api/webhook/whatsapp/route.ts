@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage, getEvolutionInstanceDetails } from "@/lib/evolution";
+import { generateBoxCode } from "@/lib/boxcode";
 import webpush from "web-push";
 import { getEcuadorHour } from "@/lib/time-ec";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
@@ -223,21 +224,28 @@ async function processMessage(payload: WebhookPayload) {
       });
     }
 
-    // Crear visita (con staffId pre-asignado si vino del QR del barbero).
-    // El código de caja ya NO rota: así el QR (en pantalla o impreso) sigue siendo
-    // válido para siempre y el mensaje del cliente queda limpio.
-    await prisma.barberVisit.create({
-      data: {
-        customerId: customer.id,
-        barbershopId: barbershop.id,   // Scoping multi-tenant explícito
-        profileId: profileIdToUse,     // <- INYECTADO AHORA
-        status: "PENDING",
-        rating: null,
-        staffId: preAssignedStaffId,
-        checkinMethod: "SELF",           // El cliente se auto-identificó por su propio WhatsApp
-        visitHour: getEcuadorHour(new Date()), // Franja horaria para análisis de capacidad (hora Ecuador, no UTC del servidor)
-      },
-    });
+    // Crear visita (con staffId pre-asignado si vino del QR del barbero) + regenerar código EN PARALELO.
+    // El código sigue siendo dinámico: el panel lo refresca solo para que el QR en pantalla
+    // siempre tenga el código vigente.
+    const newCode = generateBoxCode();
+    await Promise.all([
+      prisma.barberVisit.create({
+        data: {
+          customerId: customer.id,
+          barbershopId: barbershop.id,   // Scoping multi-tenant explícito
+          profileId: profileIdToUse,     // <- INYECTADO AHORA
+          status: "PENDING",
+          rating: null,
+          staffId: preAssignedStaffId,
+          checkinMethod: "SELF",           // El cliente se auto-identificó por su propio WhatsApp
+          visitHour: getEcuadorHour(new Date()), // Franja horaria para análisis de capacidad (hora Ecuador, no UTC del servidor)
+        },
+      }),
+      prisma.barbershop.update({
+        where: { id: barbershop.id },
+        data: { currentBoxCode: newCode },
+      }),
+    ]);
 
     // PRIORIDAD 1: Enviar respuesta por WhatsApp PRIMERO (latencia mínima para el cliente)
     sendWhatsAppMessage({

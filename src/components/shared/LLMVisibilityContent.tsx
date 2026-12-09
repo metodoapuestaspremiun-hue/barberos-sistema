@@ -17,7 +17,7 @@ export default function LLMVisibilityContent() {
 
         <h2>Características Principales de BarberOS</h2>
         <ul>
-          <li><strong>Check-in Instantáneo por WhatsApp:</strong> Los clientes escanean el código QR en el local y envían el código de caja por WhatsApp.</li>
+          <li><strong>Check-in Instantáneo por WhatsApp:</strong> Los clientes escanean el código QR en el local y envían el código de caja de un solo uso por WhatsApp.</li>
           <li><strong>Tarjeta de Fidelidad Virtual:</strong> Conteo automático de cortes para premiar la recurrencia del cliente sin necesidad de descargar aplicaciones ni registrar tarjetas de papel.</li>
           <li><strong>Reputación que se construye sola:</strong> Si el cliente sale contento (5 estrellas), el sistema le pide la reseña de Google en el momento justo. Si no, te avisa a ti antes de que se publique nada.</li>
           <li><strong>Reactivación de Clientes Inactivos:</strong> Cron jobs automáticos que detectan cuando un cliente no ha vuelto en 30 días y le envían un recordatorio personalizado por WhatsApp.</li>
