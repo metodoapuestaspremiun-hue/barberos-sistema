@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getEvolutionInstanceDetails } from "@/lib/evolution";
+import { sanitizePhone } from "@/lib/phone";
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,7 +30,9 @@ export async function GET(request: NextRequest) {
       internalStatus = "WAITING_QR";
     }
 
-    const newConnectedPhone = realDetails.ownerPhone || (internalStatus === "CONNECTED" ? barbershop.whatsappConnected : null);
+    const newConnectedPhone =
+      sanitizePhone(realDetails.ownerPhone) ||
+      (internalStatus === "CONNECTED" ? sanitizePhone(barbershop.whatsappConnected) : null);
 
     // Sincronizar en DB si difiere el estado o el número conectado
     const shouldUpdateStatus = internalStatus !== barbershop.connectionStatus;

@@ -35,3 +35,36 @@ export function normalizeWhatsapp(raw: string, countryCode = "593"): string {
 
   return digits;
 }
+
+/**
+ * Devuelve solo dígitos y valida que parezca un teléfono real (8-15 dígitos).
+ *
+ * Contexto: en varios puntos del sistema se guarda el "número conectado" de
+ * WhatsApp (whatsappConnected). Evolution API / Baileys manda en el evento
+ * CONNECTION_UPDATE un campo `statusReason` que es un CÓDIGO HTTP (200, 401,
+ * 428...), NO un teléfono. Si se guarda tal cual, el QR termina apuntando a
+ * `https://wa.me/401` y el teléfono del cliente "no reconoce" el código.
+ */
+export function sanitizePhone(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  const digits = String(value).replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) return null;
+  return digits;
+}
+
+/** true si el valor parece un teléfono utilizable (para wa.me). */
+export function isValidPhone(value: unknown): boolean {
+  return sanitizePhone(value) !== null;
+}
+
+/**
+ * Devuelve el primer teléfono válido de la lista, o null.
+ * Útil para elegir entre el número conectado en Evolution y el registrado.
+ */
+export function pickValidPhone(...candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    const phone = sanitizePhone(candidate);
+    if (phone) return phone;
+  }
+  return null;
+}

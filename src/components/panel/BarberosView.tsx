@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import DownloadQRButton from "@/components/DownloadQRButton";
 
 import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { pickValidPhone } from "@/lib/phone";
 
 interface ReviewItem {
   id: string;
@@ -36,13 +37,31 @@ interface BarberosViewProps {
   whatsappConnected?: string;
   currentBoxCode: string;
   vertical?: string | null;
+  /** Id de la barbería: se incluye en el QR como referencia estable */
+  barbershopId: string;
 }
 
-function buildStaffQrUrl(whatsappNumber: string, boxCode: string, staffName: string) {
-  const message = `Hola, mi código de caja es ${boxCode}. Me atendió ${staffName}`;
-  return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
-    `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`
-  )}`;
+/**
+ * Mensaje del QR. Incluye:
+ *  - el código de caja actual (flujo clásico de un solo uso)
+ *  - una referencia estable "Ref: <barbershopId>[/<staffId>]" que permite que el
+ *    check-in se reconozca aunque el QR sea impreso o la página muestre un código viejo.
+ */
+function buildCheckinMessage(boxCode: string, barbershopId: string, staff?: { id: string; name: string }) {
+  const base = `Hola, mi código de caja es ${boxCode}`;
+  if (staff) {
+    return `${base}. Me atendió ${staff.name}. Ref: ${barbershopId}/${staff.id}`;
+  }
+  return `${base}. Ref: ${barbershopId}`;
+}
+
+function buildQrUrl(whatsappNumber: string, message: string) {
+  const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
+  return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(url)}`;
+}
+
+function buildStaffQrUrl(whatsappNumber: string, boxCode: string, barbershopId: string, staff: { id: string; name: string }) {
+  return buildQrUrl(whatsappNumber, buildCheckinMessage(boxCode, barbershopId, staff));
 }
 
 function StarDisplay({ rating, starColor = "#f59e0b" }: { rating: number; starColor?: string }) {
@@ -164,16 +183,49 @@ export default function BarberosView({
   whatsappConnected,
   currentBoxCode,
   vertical,
+  barbershopId,
 }: BarberosViewProps) {
   const [selectedView, setSelectedView] = useState<"general" | string>("general");
   const [visibleReviewsCount, setVisibleReviewsCount] = useState<number>(10);
+  // Código de caja en vivo. Arranca con el del servidor y se refresca solo para que
+  // el QR en pantalla NUNCA se quede con un código viejo (la causa de que "dejara de
+  // reconocer" los escaneos).
+  const [liveBoxCode, setLiveBoxCode] = useState<string | null>(null);
+  const boxCode = liveBoxCode || currentBoxCode;
   const terms = getTenantTerms(vertical);
 
-  // Número activo para QR: siempre el conectado en Evolution.
-  // Si whatsappConnected no está disponible aún (instancia sin conectar), usa el registrado.
-  const activeWhatsapp = (whatsappConnected && whatsappConnected.length > 5)
-    ? whatsappConnected
-    : whatsappNumber;
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | null = null;
+
+    const refreshCode = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/barbershop/boxcode", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.currentBoxCode) {
+          setLiveBoxCode((prev) => (prev === data.currentBoxCode ? prev : data.currentBoxCode));
+        }
+      } catch {
+        // silencioso: si falla, se mantiene el código actual
+      }
+    };
+
+    interval = setInterval(refreshCode, 12000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) refreshCode();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      if (interval) clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
+
+  // Número activo para QR: el conectado en Evolution, validado; si no sirve, el registrado.
+  const activeWhatsapp = pickValidPhone(whatsappConnected, whatsappNumber) || "";
   const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON";
   const isNegocio = (vertical || "").toUpperCase() === "NEGOCIO";
   const icon = isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
@@ -196,9 +248,7 @@ export default function BarberosView({
 
   // QR General de Caja — usa el número conectado en Evolution, no el de registro
   const generalQrUrl = activeWhatsapp
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(
-        `https://wa.me/${activeWhatsapp}?text=Hola,%20mi%20código%20de%20caja%20es%20${currentBoxCode}`
-      )}`
+    ? buildQrUrl(activeWhatsapp, buildCheckinMessage(boxCode, barbershopId))
     : "";
 
   // Ordenar staff para Ranking
@@ -220,7 +270,7 @@ export default function BarberosView({
               QR General para Clientes
             </h3>
             <p className="font-mono text-xs text-[#5c554c]">
-              Código activo: <strong style={{ color: terms.accentColor }} className="font-bold">{currentBoxCode}</strong>
+              Código activo: <strong style={{ color: terms.accentColor }} className="font-bold">{boxCode}</strong>
             </p>
           </div>
 
@@ -322,7 +372,7 @@ export default function BarberosView({
               {/* QR + Botón Descargar */}
               <div className="flex flex-col items-center gap-2 shrink-0">
                 {(() => {
-                  const qrUrl = buildStaffQrUrl(activeWhatsapp, currentBoxCode, selectedStaff.name);
+                  const qrUrl = buildStaffQrUrl(activeWhatsapp, boxCode, barbershopId, selectedStaff);
                   return (
                     <>
                       <div className="bg-[#f3ece1] p-2 w-28 h-28 sm:w-32 sm:h-32">
@@ -366,7 +416,7 @@ export default function BarberosView({
                 {selectedStaff.name}
               </h3>
               <p className="font-mono text-xs text-[#5c554c]">
-                Código de caja activo: <span style={{ color: terms.accentColor }} className="font-bold">{currentBoxCode}</span>
+                Código de caja activo: <span style={{ color: terms.accentColor }} className="font-bold">{boxCode}</span>
               </p>
             </div>
           </div>
@@ -519,7 +569,7 @@ export default function BarberosView({
                   onClick={() => handleSelectTab(staff.id)}
                   qrUrl={
                     activeWhatsapp
-                      ? buildStaffQrUrl(activeWhatsapp, currentBoxCode, staff.name)
+                      ? buildStaffQrUrl(activeWhatsapp, boxCode, barbershopId, staff)
                       : ""
                   }
                   accentColor={terms.accentColor}

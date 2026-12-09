@@ -5,6 +5,7 @@ import MetricTile from "@/components/redesign/MetricTile";
 import BarberosView from "@/components/panel/BarberosView";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
 import { getEvolutionInstanceDetails } from "@/lib/evolution";
+import { pickValidPhone, sanitizePhone } from "@/lib/phone";
 
 export default async function BarberosPage() {
   const session = await verifySession();
@@ -16,17 +17,24 @@ export default async function BarberosPage() {
   });
 
   // Sincronización dinámica: Si hay instancia en Evolution, verificar el número actualmente conectado (ownerJid)
-  let activeConnectedWhatsapp = barbershop?.whatsappConnected || "";
+  // OJO: nunca usar valores inválidos (Evolution puede mandar códigos HTTP como 401/428
+  // en el campo del número). Si no hay un teléfono válido, caemos al número registrado.
+  let activeConnectedWhatsapp = pickValidPhone(barbershop?.whatsappConnected, barbershop?.whatsappNumber) || "";
   if (barbershop?.evolutionInstance) {
     try {
       const details = await getEvolutionInstanceDetails(barbershop.evolutionInstance);
-      if (details.ownerPhone && details.ownerPhone !== barbershop.whatsappConnected) {
-        activeConnectedWhatsapp = details.ownerPhone;
-        // Sincronizar en DB de forma asíncrona en background
-        prisma.barbershop.update({
-          where: { id: barbershop.id },
-          data: { whatsappConnected: details.ownerPhone },
-        }).catch(console.error);
+      const ownerPhone = sanitizePhone(details.ownerPhone);
+      if (ownerPhone) {
+        activeConnectedWhatsapp = ownerPhone;
+        if (ownerPhone !== barbershop.whatsappConnected) {
+          // Sincronizar en DB de forma asíncrona en background
+          prisma.barbershop
+            .update({
+              where: { id: barbershop.id },
+              data: { whatsappConnected: ownerPhone },
+            })
+            .catch(console.error);
+        }
       }
     } catch {
       // Usar el que ya tiene en DB si falla la llamada
@@ -159,6 +167,7 @@ export default async function BarberosPage() {
       </div>
 
       <BarberosView
+        barbershopId={barbershop?.id || barbershopId}
         generalAvg={generalAvg}
         generalCount={generalCount}
         generalDistribution={generalDistribution}
