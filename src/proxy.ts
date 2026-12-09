@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/api/clientes/registro") ||
     pathname.startsWith("/registro/") ||
     pathname.startsWith("/r/") ||
+    pathname.startsWith("/c/") ||
     pathname.startsWith("/alianza") ||
     pathname.startsWith("/api/alianza")
   ) {

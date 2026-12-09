@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import DownloadQRButton from "@/components/DownloadQRButton";
 
 import { getTenantTerms } from "@/lib/tenant-dictionary";
-import { pickValidPhone } from "@/lib/phone";
 
 interface ReviewItem {
   id: string;
@@ -32,24 +31,29 @@ interface BarberosViewProps {
   generalDistribution: number[];
   staffStats: StaffStat[];
   unassignedCount: number;
-  whatsappNumber: string;
-  /** Número realmente conectado en la instancia Evolution (puede diferir del registrado) */
-  whatsappConnected?: string;
+  /** URL base pública (ej. https://www.barberosplus.com) para el link fijo del QR */
+  checkinBaseUrl: string;
+  /** Id de la barbería: forma parte del link fijo del QR */
+  barbershopId: string;
   currentBoxCode: string;
   vertical?: string | null;
 }
 
-function buildQrUrl(whatsappNumber: string, message: string) {
-  const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(message)}`;
-  return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(url)}`;
+/**
+ * El QR apunta a un link FIJO (/c/<barbería>) que NO cambia nunca.
+ * Al escanear, esa página inyecta el código de caja vigente y redirige a WhatsApp.
+ * Así el QR impreso sirve para siempre aunque el código sea dinámico.
+ */
+function buildQrImageUrl(target: string) {
+  return `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(target)}`;
 }
 
-function buildGeneralQrUrl(whatsappNumber: string, boxCode: string) {
-  return buildQrUrl(whatsappNumber, `Hola, mi código de caja es ${boxCode}`);
+function buildGeneralQrUrl(baseUrl: string, barbershopId: string) {
+  return buildQrImageUrl(`${baseUrl}/c/${barbershopId}`);
 }
 
-function buildStaffQrUrl(whatsappNumber: string, boxCode: string, staffName: string) {
-  return buildQrUrl(whatsappNumber, `Hola, mi código de caja es ${boxCode}. Me atendió ${staffName}`);
+function buildStaffQrUrl(baseUrl: string, barbershopId: string, staffId: string) {
+  return buildQrImageUrl(`${baseUrl}/c/${barbershopId}?staff=${staffId}`);
 }
 
 function StarDisplay({ rating, starColor = "#f59e0b" }: { rating: number; starColor?: string }) {
@@ -167,8 +171,8 @@ export default function BarberosView({
   generalDistribution,
   staffStats,
   unassignedCount,
-  whatsappNumber,
-  whatsappConnected,
+  checkinBaseUrl,
+  barbershopId,
   currentBoxCode,
   vertical,
 }: BarberosViewProps) {
@@ -211,8 +215,7 @@ export default function BarberosView({
     };
   }, []);
 
-  // Número activo para QR: el conectado en Evolution, validado; si no sirve, el registrado.
-  const activeWhatsapp = pickValidPhone(whatsappConnected, whatsappNumber) || "";
+  // El QR ya no depende del número ni del código: apunta al link fijo /checkin/<barbería>.
   const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON";
   const isNegocio = (vertical || "").toUpperCase() === "NEGOCIO";
   const icon = isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
@@ -233,9 +236,9 @@ export default function BarberosView({
   const reviewsList = selectedStaff ? selectedStaff.reviews : [];
   const visibleReviews = reviewsList.slice(0, visibleReviewsCount);
 
-  // QR General de Caja — usa el número conectado en Evolution, no el de registro
-  const generalQrUrl = activeWhatsapp
-    ? buildGeneralQrUrl(activeWhatsapp, boxCode)
+  // QR General de Caja — link fijo que inyecta el código vigente al escanear
+  const generalQrUrl = checkinBaseUrl
+    ? buildGeneralQrUrl(checkinBaseUrl, barbershopId)
     : "";
 
   // Ordenar staff para Ranking
@@ -247,7 +250,7 @@ export default function BarberosView({
   return (
     <div className="space-y-6">
       {/* QR General */}
-      {selectedView === "general" && activeWhatsapp && (
+      {selectedView === "general" && checkinBaseUrl && (
         <div className="bg-[#131110] border border-[#2a2520] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
           <div className="space-y-1 text-center sm:text-left">
             <span style={{ color: terms.accentColor }} className="font-mono text-[10px] tracking-[0.25em] uppercase">
@@ -351,7 +354,7 @@ export default function BarberosView({
       )}
 
       {/* Banner Principal del Barbero */}
-      {selectedStaff && activeWhatsapp && (
+      {selectedStaff && (
         <div className="bg-[#131110] border border-[#2a2520] relative overflow-hidden flex flex-col md:flex-row items-stretch">
           {/* Lado Izquierdo + Centro: QR y Título */}
           <div className="p-5 sm:p-7 flex-1 flex flex-col justify-between space-y-4 z-10">
@@ -359,7 +362,7 @@ export default function BarberosView({
               {/* QR + Botón Descargar */}
               <div className="flex flex-col items-center gap-2 shrink-0">
                 {(() => {
-                  const qrUrl = buildStaffQrUrl(activeWhatsapp, boxCode, selectedStaff.name);
+                  const qrUrl = buildStaffQrUrl(checkinBaseUrl, barbershopId, selectedStaff.id);
                   return (
                     <>
                       <div className="bg-[#f3ece1] p-2 w-28 h-28 sm:w-32 sm:h-32">
@@ -554,11 +557,7 @@ export default function BarberosView({
                   staff={staff}
                   isSelected={false}
                   onClick={() => handleSelectTab(staff.id)}
-                  qrUrl={
-                    activeWhatsapp
-                      ? buildStaffQrUrl(activeWhatsapp, boxCode, staff.name)
-                      : ""
-                  }
+                  qrUrl={buildStaffQrUrl(checkinBaseUrl, barbershopId, staff.id)}
                   accentColor={terms.accentColor}
                   staffSingular={terms.staffSingular}
                   icon={icon}
