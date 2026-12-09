@@ -167,7 +167,6 @@ export default async function BarberosPage() {
       </div>
 
       <BarberosView
-        barbershopId={barbershop?.id || barbershopId}
         generalAvg={generalAvg}
         generalCount={generalCount}
         generalDistribution={generalDistribution}
