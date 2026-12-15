@@ -220,8 +220,27 @@ const heroContent = (
       <br />
       Los negocios crecen con datos.
     </p>
+    <a
+      href="https://www.facebook.com/share/14vtRvUPHu9/"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group inline-flex items-center gap-3 mt-8 md:mt-10 px-7 py-3.5 border border-[#d97644]/50 bg-[#0a0807]/40 backdrop-blur-sm font-mono text-[0.7rem] tracking-[0.25em] uppercase text-[#f3ece1] transition-all duration-200 hover:bg-[#d97644] hover:border-[#d97644] hover:text-[#0a0807] active:scale-[0.97]"
+    >
+      <svg
+        className="w-4 h-4 shrink-0"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.412c0-3.025 1.792-4.697 4.533-4.697 1.313 0 2.686.236 2.686.236v2.971H15.83c-1.491 0-1.956.93-1.956 1.885v2.266h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
+      </svg>
+      <span>Síguenos en Facebook</span>
+      <span className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true">
+        →
+      </span>
+    </a>
     <span
-      className="block font-mono text-xs tracking-[0.4em] uppercase text-[#3a3530] animate-bounce mt-20"
+      className="block font-mono text-xs tracking-[0.4em] uppercase text-[#3a3530] animate-bounce mt-12 md:mt-16"
       aria-hidden="true"
     >
       ↓
