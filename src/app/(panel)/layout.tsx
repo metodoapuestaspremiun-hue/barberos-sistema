@@ -27,7 +27,7 @@ export default async function PanelLayout({
     select: { vertical: true },
   });
 
-  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
 
   return (
     <AudioPlayerProvider>

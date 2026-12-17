@@ -269,7 +269,7 @@ async function processMessage(payload: WebhookPayload) {
       .then((subs) => {
         const customerName = customer?.name || "Cliente Frecuente";
         const terms = getTenantTerms(barbershop.vertical);
-        const icon = (barbershop.vertical || "").toUpperCase() === "GABINETE" || (barbershop.vertical || "").toUpperCase() === "SALON"
+        const icon = (barbershop.vertical || "").toUpperCase() === "GABINETE" || (barbershop.vertical || "").toUpperCase() === "SALON" || (barbershop.vertical || "").toUpperCase() === "ESTILISTA"
           ? "💅"
           : (barbershop.vertical || "").toUpperCase() === "NEGOCIO"
           ? "🏪"

@@ -216,7 +216,7 @@ export default function BarberosView({
   }, []);
 
   // El QR ya no depende del número ni del código: apunta al link fijo /checkin/<barbería>.
-  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
   const isNegocio = (vertical || "").toUpperCase() === "NEGOCIO";
   const icon = isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
 
@@ -580,7 +580,7 @@ export default function BarberosView({
       {staffStats.length === 0 && (
         <div className="border border-[#2a2520] bg-[#131110] p-10 text-center">
           <p className="font-display italic text-lg text-[#5c554c] mb-2">
-            No hay barberos registrados
+            No hay {terms.staffTitle.toLowerCase()} registrados
           </p>
           <p className="font-mono text-[10px] text-[#5c554c] tracking-widest">
             Ve a{" "}

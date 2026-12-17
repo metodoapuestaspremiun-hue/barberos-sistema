@@ -122,7 +122,7 @@ export default async function BarberosPage() {
   const unassignedVisits = visits.filter((v) => !v.staffId && v.rating !== null);
   const unassignedCount = unassignedVisits.length;
 
-  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
   const accentOv = isGabinete ? terms.accentColor : undefined;
 
   return (

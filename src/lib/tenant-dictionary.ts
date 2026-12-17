@@ -1,4 +1,4 @@
-export type BusinessVertical = "BARBERIA" | "GABINETE" | "SALON" | "NEGOCIO";
+export type BusinessVertical = "BARBERIA" | "GABINETE" | "SALON" | "NEGOCIO" | "ESTILISTA";
 
 export interface TenantTerms {
   brandName: string;
@@ -18,6 +18,24 @@ export interface TenantTerms {
 
 export function getTenantTerms(vertical?: string | null): TenantTerms {
   const v = (vertical || "BARBERIA").toUpperCase() as BusinessVertical;
+
+  if (v === "ESTILISTA") {
+    return {
+      brandName: "EstilistaOS",
+      businessTypeName: "Estudio de Belleza",
+      businessTypePlural: "Estudios de Belleza",
+      staffTitle: "Estilistas",
+      staffSingular: "Estilista",
+      rewardUnitSingular: "servicio",
+      rewardUnitPlural: "servicios",
+      actionButtonText: "REGISTRAR SERVICIO",
+      heroImage: "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1600&q=80",
+      accentColor: "#FE889F",
+      accentColorClass: "text-[#FE889F]",
+      accentBorderClass: "border-[#FE889F]",
+      accentBgClass: "bg-[#FE889F]",
+    };
+  }
 
   if (v === "GABINETE" || v === "SALON") {
     return {

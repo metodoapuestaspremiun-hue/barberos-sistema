@@ -90,7 +90,7 @@ export default function DashboardClient({
   const [activeTab, setActiveTab] = useState<TabId>("reputacion");
   const terms = getTenantTerms(vertical);
 
-  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
 
   const heroImages: Record<TabId, { url: string; position: string }> = {
     reputacion: {

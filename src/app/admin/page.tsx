@@ -40,7 +40,7 @@ export default function AdminDashboard() {
   const [ownerPhone, setOwnerPhone] = useState("");
   const [salesAgent, setSalesAgent] = useState("");
   const [planType, setPlanType] = useState<"PRO" | "PREMIUM">("PRO");
-  const [vertical, setVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO">("BARBERIA");
+  const [vertical, setVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
 
   // Estado para la barbería en edición
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -49,7 +49,7 @@ export default function AdminDashboard() {
   const [editRequiredCuts, setEditRequiredCuts] = useState(5);
   const [editGoogleMapsUrl, setEditGoogleMapsUrl] = useState("");
   const [editSalesAgent, setEditSalesAgent] = useState("");
-  const [editVertical, setEditVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO">("BARBERIA");
+  const [editVertical, setEditVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
 
   // Estado para tab de vendedores
   const [activeTab, setActiveTab] = useState<"barbershops" | "vendedores">("barbershops");
@@ -296,6 +296,8 @@ export default function AdminDashboard() {
         ? "GABINETE"
         : shop.vertical === "NEGOCIO"
         ? "NEGOCIO"
+        : shop.vertical === "ESTILISTA"
+        ? "ESTILISTA"
         : "BARBERIA"
     );
   };
@@ -370,11 +372,11 @@ export default function AdminDashboard() {
   }
 
   const barberiasCount = barbershops.filter(
-    (s) => s.vertical !== "GABINETE" && s.vertical !== "SALON" && s.vertical !== "NEGOCIO"
+    (s) => s.vertical !== "GABINETE" && s.vertical !== "SALON" && s.vertical !== "NEGOCIO" && s.vertical !== "ESTILISTA"
   ).length;
 
   const gabinetesCount = barbershops.filter(
-    (s) => s.vertical === "GABINETE" || s.vertical === "SALON"
+    (s) => s.vertical === "GABINETE" || s.vertical === "SALON" || s.vertical === "ESTILISTA"
   ).length;
 
   const negociosCount = barbershops.filter(
@@ -383,10 +385,10 @@ export default function AdminDashboard() {
 
   const filteredBarbershops = barbershops.filter((shop) => {
     if (filterVertical === "BARBERIA") {
-      return shop.vertical !== "GABINETE" && shop.vertical !== "SALON" && shop.vertical !== "NEGOCIO";
+      return shop.vertical !== "GABINETE" && shop.vertical !== "SALON" && shop.vertical !== "NEGOCIO" && shop.vertical !== "ESTILISTA";
     }
     if (filterVertical === "GABINETE") {
-      return shop.vertical === "GABINETE" || shop.vertical === "SALON";
+      return shop.vertical === "GABINETE" || shop.vertical === "SALON" || shop.vertical === "ESTILISTA";
     }
     if (filterVertical === "NEGOCIO") {
       return shop.vertical === "NEGOCIO";
@@ -552,11 +554,12 @@ export default function AdminDashboard() {
                 </label>
                 <select
                   value={vertical}
-                  onChange={(e) => setVertical(e.target.value as "BARBERIA" | "GABINETE" | "NEGOCIO")}
+                  onChange={(e) => setVertical(e.target.value as "BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA")}
                   className="w-full px-3 py-2 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                 >
                   <option value="BARBERIA">💈 Barbería (BarberOS)</option>
                   <option value="GABINETE">💅 Gabinete / Salón (GabineteOS)</option>
+                  <option value="ESTILISTA">💇‍♀️ Estilista / Estudio de Belleza (EstilistaOS)</option>
                   <option value="NEGOCIO">🏪 Negocio / Comercio (NegocioOS)</option>
                 </select>
               </div>
@@ -714,11 +717,12 @@ export default function AdminDashboard() {
                                   <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Tipo de Negocio</label>
                                   <select
                                     value={editVertical}
-                                    onChange={(e) => setEditVertical(e.target.value as "BARBERIA" | "GABINETE" | "NEGOCIO")}
+                                    onChange={(e) => setEditVertical(e.target.value as "BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA")}
                                     className="w-full px-2 py-1 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                                   >
                                     <option value="BARBERIA">💈 Barbería</option>
                                     <option value="GABINETE">💅 Gabinete / Salón</option>
+                                    <option value="ESTILISTA">💇‍♀️ Estilista / Estudio de Belleza</option>
                                     <option value="NEGOCIO">🏪 Negocio / Comercio</option>
                                   </select>
                                 </div>
@@ -756,7 +760,7 @@ export default function AdminDashboard() {
                               <div className="flex items-center gap-2">
                                 {shop.name}
                                 <span className={`px-1.5 py-0.5 text-[9px] font-mono rounded ${
-                                  shop.vertical === "GABINETE" || shop.vertical === "SALON"
+                                  shop.vertical === "GABINETE" || shop.vertical === "SALON" || shop.vertical === "ESTILISTA"
                                     ? "bg-pink-950/40 text-pink-300 border border-pink-800"
                                     : shop.vertical === "NEGOCIO"
                                     ? "bg-sky-950/40 text-sky-300 border border-sky-800"
@@ -764,6 +768,8 @@ export default function AdminDashboard() {
                                 }`}>
                                   {shop.vertical === "GABINETE" || shop.vertical === "SALON"
                                     ? "💅 Gabinete"
+                                    : shop.vertical === "ESTILISTA"
+                                    ? "💇‍♀️ Estilista"
                                     : shop.vertical === "NEGOCIO"
                                     ? "🏪 Negocio"
                                     : "💈 Barbería"}

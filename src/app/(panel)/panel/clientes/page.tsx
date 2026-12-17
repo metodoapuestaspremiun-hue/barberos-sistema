@@ -173,7 +173,7 @@ export default async function ClientesPage({
   const newThisMonth = enrichedProfiles.filter((p) => p.isNewThisMonth).length;
 
   const terms = getTenantTerms(barbershop?.vertical);
-  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
   const accentOv = isGabinete ? terms.accentColor : undefined;
 
   const heroImage = isGabinete

@@ -25,7 +25,7 @@ export default function PanelNav({
     { href: "/panel/whatsapp", label: "Configuración" },
   ];
 
-  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON";
+  const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
 
   return (
     <>

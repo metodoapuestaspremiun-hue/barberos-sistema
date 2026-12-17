@@ -23,7 +23,7 @@ const CreateBarbershopSchema = z.object({
   salesAgent: z.string().optional(),
   ownerPhone: z.string().optional(),
   planType: z.enum(["PRO", "PREMIUM"]).default("PRO"),
-  vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO"]).default("BARBERIA"),
+  vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).default("BARBERIA"),
 });
 
 // GET /api/admin/barbershops - Listar todas las barberías
@@ -195,7 +195,7 @@ const UpdateBarbershopSchema = z.object({
   googleMapsUrl: z.string().nullable().optional(),
   ownerPhone: z.string().nullable().optional(),
   salesAgent: z.string().nullable().optional(),
-  vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO"]).optional(),
+  vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).optional(),
 });
 
 // PATCH /api/admin/barbershops - Cambiar planStatus/planType manualmente o editar datos de la barbería

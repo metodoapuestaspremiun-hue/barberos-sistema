@@ -84,7 +84,7 @@ export default function RegistrationForm({
           ¡Registro Exitoso!
         </h2>
         <p className="text-[#a89e90] font-sans font-light max-w-sm mb-8">
-          Ya estás en el sistema de {barbershopName}. ¡Avisa a tu barbero para comenzar a acumular cortes gratis!
+          Ya estás en el sistema de {barbershopName}. ¡Avisa a tu {terms.staffSingular.toLowerCase()} para comenzar a acumular {terms.rewardUnitPlural} gratis!
         </p>
         <button
           onClick={() => window.location.reload()}
