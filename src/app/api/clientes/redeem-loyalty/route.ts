@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import {
+  getAvailableTiers,
+  getFinalThreshold,
+  resolveLoyaltyTiers,
+} from "@/lib/loyalty";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 const RedeemSchema = z.object({
   profileId: z.string().min(1, "profileId es requerido"),
+  rewardThreshold: z.number().int().positive().optional(),
 });
 
 /**
  * POST /api/clientes/redeem-loyalty
- * Marca que un cliente ha reclamado su corte gratuito (premio de fidelidad).
+ * Marca que un cliente reclamó un beneficio de fidelidad.
  * - Valida que el perfil pertenezca a la barbería autenticada.
- * - Valida que cutsCount >= requiredCuts.
- * - Resetea cutsCount a 0 (en customer o profile según loyaltyMode).
- * - Guarda registro histórico de la redención.
+ * - Valida que el nivel esté disponible según el contador y el historial del ciclo.
+ * - En niveles intermedios no reinicia el contador; en el nivel final sí.
+ * - Guarda registro histórico de la redención con el nivel y nombre del beneficio.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -30,7 +37,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { profileId } = parsed.data;
+    const { profileId, rewardThreshold } = parsed.data;
 
     // Buscar perfil y barbería
     const profile = await prisma.customerProfile.findFirst({
@@ -40,35 +47,80 @@ export async function POST(request: NextRequest) {
 
     if (!profile) {
       return NextResponse.json(
-        { success: false, error: "Perfil no encontrado o no pertenece a tu barbería" },
+        { success: false, error: "Perfil no encontrado o no pertenece a tu negocio" },
         { status: 404 }
       );
     }
 
     const barbershop = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { requiredCuts: true, loyaltyMode: true },
+      select: {
+        requiredCuts: true,
+        loyaltyMode: true,
+        vertical: true,
+        customTerms: true,
+        loyaltyTiers: true,
+      },
     });
 
     if (!barbershop) {
       return NextResponse.json(
-        { success: false, error: "Barbería no encontrada" },
+        { success: false, error: "Negocio no encontrado" },
         { status: 404 }
       );
     }
 
+    const tiers = resolveLoyaltyTiers(barbershop);
+    const finalThreshold = getFinalThreshold(tiers);
     const isByAccount = barbershop.loyaltyMode === "BY_ACCOUNT";
     const currentCuts = isByAccount ? profile.customer.cutsCount : profile.cutsCount;
 
-    if (currentCuts < barbershop.requiredCuts) {
+    const redemptions = await prisma.loyaltyRedemption.findMany({
+      where: { barbershopId, profileId },
+      orderBy: { redeemedAt: "desc" },
+    });
+
+    const availableTiers = getAvailableTiers(currentCuts, redemptions, tiers);
+    const targetTier = rewardThreshold
+      ? tiers.find((tier) => tier.threshold === rewardThreshold)
+      : [...availableTiers].sort((a, b) => b.threshold - a.threshold)[0];
+
+    if (!targetTier) {
       return NextResponse.json(
         {
           success: false,
-          error: `El cliente tiene ${currentCuts} cortes pero necesita ${barbershop.requiredCuts} para reclamar su premio`,
+          error: rewardThreshold
+            ? `El beneficio de ${rewardThreshold} no está configurado para este negocio`
+            : `El cliente tiene ${currentCuts} pero aún no tiene un beneficio disponible`,
         },
         { status: 400 }
       );
     }
+
+    if (currentCuts < targetTier.threshold) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `El cliente tiene ${currentCuts} y necesita ${targetTier.threshold} para reclamar "${targetTier.label}"`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!availableTiers.some((tier) => tier.threshold === targetTier.threshold)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `El beneficio "${targetTier.label}" ya fue reclamado en este ciclo`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const isFinalTier = targetTier.threshold >= finalThreshold;
+    const newCuts = isFinalTier
+      ? Math.max(0, currentCuts - finalThreshold)
+      : currentCuts;
 
     // Ejecutar redención en transacción
     await prisma.$transaction(async (tx) => {
@@ -78,29 +130,34 @@ export async function POST(request: NextRequest) {
           profileId,
           customerId: profile.customerId,
           cutsAtRedemption: currentCuts,
+          rewardThreshold: targetTier.threshold,
+          rewardLabel: targetTier.label,
         },
       });
 
-      const newCutsVal = Math.max(0, currentCuts - barbershop.requiredCuts);
       if (isByAccount) {
         await tx.barberCustomer.update({
           where: { id: profile.customerId },
-          data: { cutsCount: newCutsVal },
+          data: { cutsCount: newCuts },
         });
       } else {
         await tx.customerProfile.update({
           where: { id: profileId },
-          data: { cutsCount: newCutsVal },
+          data: { cutsCount: newCuts },
         });
       }
     });
 
-    const newCuts = Math.max(0, currentCuts - barbershop.requiredCuts);
+    const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
 
     return NextResponse.json({
       success: true,
-      message: `Premio reclamado. Contador reseteado a ${newCuts}.`,
+      message: isFinalTier
+        ? `${targetTier.label} reclamado. Contador reiniciado a ${newCuts}.`
+        : `${targetTier.label} reclamado. El cliente conserva sus ${newCuts} ${terms.rewardUnitPlural} para el siguiente beneficio.`,
       newCutsCount: newCuts,
+      rewardThreshold: targetTier.threshold,
+      rewardLabel: targetTier.label,
     });
   } catch (error) {
     console.error("[Redeem Loyalty API] Error:", error);

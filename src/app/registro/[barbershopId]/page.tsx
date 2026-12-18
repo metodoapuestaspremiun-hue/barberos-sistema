@@ -3,6 +3,7 @@ import RegistrationForm from "@/components/public/RegistrationForm";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { buildWelcomeBenefitText, resolveLoyaltyTiers } from "@/lib/loyalty";
 
 export default async function QRRegistrationPage({
   params,
@@ -13,14 +14,22 @@ export default async function QRRegistrationPage({
 
   const barbershop = await prisma.barbershop.findUnique({
     where: { id: barbershopId },
-    select: { name: true, vertical: true },
+    select: {
+      name: true,
+      vertical: true,
+      requiredCuts: true,
+      customTerms: true,
+      loyaltyTiers: true,
+    },
   });
 
   if (!barbershop) {
     notFound();
   }
 
-  const terms = getTenantTerms(barbershop.vertical);
+  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+  const tiers = resolveLoyaltyTiers(barbershop);
+  const welcomeBenefitText = buildWelcomeBenefitText(tiers, terms);
 
   return (
     <div className="min-h-screen bg-[#0a0807] text-[#f3ece1] flex flex-col selection:bg-[#d97644] selection:text-[#0a0807]">
@@ -42,7 +51,7 @@ export default async function QRRegistrationPage({
               Regístrate en <span className={`${terms.accentColorClass} font-medium`}>{barbershop.name}</span>
             </h1>
             <p className="text-[#a89e90] font-sans font-light">
-              Completa tus datos para empezar a acumular {terms.rewardUnitPlural} gratis y acceder a tus beneficios.
+              Completa tus datos para {welcomeBenefitText} y acceder a tus beneficios.
             </p>
           </div>
 
@@ -51,6 +60,8 @@ export default async function QRRegistrationPage({
               barbershopId={barbershopId}
               barbershopName={barbershop.name}
               vertical={barbershop.vertical}
+              customTerms={barbershop.customTerms}
+              welcomeBenefitText={welcomeBenefitText}
             />
           </div>
         </div>

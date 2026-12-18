@@ -125,7 +125,7 @@ export default async function DashboardPage() {
   const rawHealthScore = Math.round(repScore + retScore + newScore + inactiveScore + revScore);
   const healthScore = Math.min(100, Math.max(0, rawHealthScore));
 
-  const terms = getTenantTerms(barbershop.vertical);
+  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
 
   let healthStatus = "Excelente";
   let healthDot = "bg-emerald-400";
@@ -174,6 +174,7 @@ export default async function DashboardPage() {
       barbershopId={barbershopId}
       barbershopName={barbershop.name}
       vertical={barbershop.vertical}
+      customTerms={barbershop.customTerms}
       isPremium={isPremium}
       healthScore={healthScore}
       healthStatus={healthStatus}

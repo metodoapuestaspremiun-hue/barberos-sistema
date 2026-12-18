@@ -5,13 +5,19 @@ import PushSubscriptionButton from "@/components/PushSubscriptionButton";
 import StaffManager from "@/components/panel/StaffManager";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
 
-export default function WhatsAppContent({ vertical }: { vertical?: string | null }) {
+export default function WhatsAppContent({
+  vertical,
+  customTerms,
+}: {
+  vertical?: string | null;
+  customTerms?: string | null;
+}) {
   const [status, setStatus] = useState<"LOADING" | "CONNECTED" | "WAITING_QR" | "DISCONNECTED" | "ERROR">("LOADING");
   const [qrcode, setQrcode] = useState<string | null>(null);
   const [connectedNumber, setConnectedNumber] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [barbershopId, setBarbershopId] = useState<string | null>(null);
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
 
   const [loadingQR, setLoadingQR] = useState(false);
 

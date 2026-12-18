@@ -1,7 +1,22 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import {
+  getTenantTerms,
+  capitalizeFirst,
+  type TenantTerms,
+} from "@/lib/tenant-dictionary";
+import {
+  getAvailableTiers,
+  getClaimedThresholdsInCurrentCycle,
+  getDefaultRewardLabel,
+  getFinalThreshold,
+  getNextLockedTier,
+  getProgressInCycle,
+  formatOrdinal,
+  type LoyaltyRedemptionLike,
+  type LoyaltyTier,
+} from "@/lib/loyalty";
 
 interface VisitHistoryItem {
   id: string;
@@ -15,6 +30,8 @@ interface VisitHistoryItem {
 interface RedemptionItem {
   id: string;
   cutsAtRedemption: number;
+  rewardThreshold?: number | null;
+  rewardLabel?: string | null;
   redeemedAt: string;
 }
 
@@ -49,6 +66,9 @@ interface ClientesTabsProps {
   requiredCuts: number;
   loyaltyMode: string;
   vertical?: string | null;
+  customTerms?: string | null;
+  tiers: LoyaltyTier[];
+  allowTransfers: boolean;
 }
 
 function StarRating({ rating }: { rating: number | null }) {
@@ -74,24 +94,62 @@ function LoyaltyBar({
   cutsCount,
   requiredCuts,
   accentColor = "#d97644",
+  terms,
+  tiers,
+  redemptions,
+  isCustomLoyalty,
 }: {
   cutsCount: number;
   requiredCuts: number;
   accentColor?: string;
+  terms: TenantTerms;
+  tiers: LoyaltyTier[];
+  redemptions: LoyaltyRedemptionLike[];
+  isCustomLoyalty: boolean;
 }) {
-  const progress = Math.min((cutsCount % requiredCuts) / requiredCuts, 1) * 100;
-  const completedCycles = Math.floor(cutsCount / requiredCuts);
+  const finalThreshold = getFinalThreshold(tiers);
+  const availableTiers = getAvailableTiers(cutsCount, redemptions, tiers);
+  const nextTier = getNextLockedTier(cutsCount, redemptions, tiers);
+  const progressCount = isCustomLoyalty
+    ? getProgressInCycle(cutsCount, finalThreshold)
+    : cutsCount % requiredCuts;
+  const progress = isCustomLoyalty
+    ? Math.min(progressCount / finalThreshold, 1) * 100
+    : Math.min((cutsCount % requiredCuts) / requiredCuts, 1) * 100;
+  const completedCycles = isCustomLoyalty
+    ? redemptions.filter(
+        (r) => (r.rewardThreshold ?? finalThreshold) >= finalThreshold
+      ).length
+    : Math.floor(cutsCount / requiredCuts);
 
   return (
     <div className="space-y-1">
-      <div className="flex justify-between items-center">
+      <div className="flex justify-between items-center gap-2">
         <span className="font-mono text-[10px] text-[#5c554c]">
-          {cutsCount % requiredCuts}/{requiredCuts} para premio
+          {isCustomLoyalty
+            ? `${progressCount}/${finalThreshold} ${terms.rewardUnitPlural}`
+            : `${cutsCount % requiredCuts}/${requiredCuts} para premio`}
         </span>
-        {completedCycles > 0 && (
-          <span style={{ color: accentColor }} className="font-mono text-[10px]">
-            🎁 {completedCycles}x completado
-          </span>
+        {isCustomLoyalty ? (
+          availableTiers.length > 0 ? (
+            <span style={{ color: accentColor }} className="font-mono text-[10px]">
+              🎁 {availableTiers.map((t) => t.shortLabel || t.label).join(" + ")}
+            </span>
+          ) : nextTier ? (
+            <span className="font-mono text-[10px] text-[#5c554c]">
+              Próximo: {nextTier.shortLabel || nextTier.label}
+            </span>
+          ) : completedCycles > 0 ? (
+            <span style={{ color: accentColor }} className="font-mono text-[10px]">
+              🎁 {completedCycles}x completado
+            </span>
+          ) : null
+        ) : (
+          completedCycles > 0 && (
+            <span style={{ color: accentColor }} className="font-mono text-[10px]">
+              🎁 {completedCycles}x completado
+            </span>
+          )
         )}
       </div>
       <div className="h-1 bg-[#2a2520] rounded-full overflow-hidden">
@@ -110,14 +168,23 @@ function CustomerDetailModal({
   allCustomers,
   onClose,
   onRefresh,
+  terms,
+  tiers,
+  allowTransfers,
+  isCustomLoyalty,
 }: {
   customer: EnrichedCustomer;
   requiredCuts: number;
   allCustomers: EnrichedCustomer[];
   onClose: () => void;
   onRefresh?: () => void;
+  terms: TenantTerms;
+  tiers: LoyaltyTier[];
+  allowTransfers: boolean;
+  isCustomLoyalty: boolean;
 }) {
   const [isRedeeming, setIsRedeeming] = useState(false);
+  const [redeemingThreshold, setRedeemingThreshold] = useState<number | null>(null);
   const [redeemSuccess, setRedeemSuccess] = useState<string | null>(null);
   const [redeemError, setRedeemError] = useState<string | null>(null);
 
@@ -136,12 +203,17 @@ function CustomerDetailModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const canRedeem = customer.cutsCount >= requiredCuts;
-  const canTransfer = customer.cutsCount > 0 && customer.id !== "cf-profile-synthetic";
+  const isSynthetic = customer.id === "cf-profile-synthetic" || customer.whatsapp === "CF";
+  const redemptions = customer.redemptions ?? [];
+  const availableTiers = isSynthetic ? [] : getAvailableTiers(customer.cutsCount, redemptions, tiers);
+  const claimedThresholds = getClaimedThresholdsInCurrentCycle(redemptions, tiers);
+  const canRedeem = availableTiers.length > 0;
+  const canTransfer = allowTransfers && customer.cutsCount > 0 && !isSynthetic;
 
-  const handleRedeem = async () => {
-    if (!canRedeem || isRedeeming) return;
+  const handleRedeem = async (rewardThreshold: number) => {
+    if (isRedeeming) return;
     setIsRedeeming(true);
+    setRedeemingThreshold(rewardThreshold);
     setRedeemError(null);
     setRedeemSuccess(null);
 
@@ -149,13 +221,13 @@ function CustomerDetailModal({
       const res = await fetch("/api/clientes/redeem-loyalty", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId: customer.id }),
+        body: JSON.stringify({ profileId: customer.id, rewardThreshold }),
       });
       const data = await res.json();
       if (!data.success) {
         setRedeemError(data.error || "Error al procesar el reclamo");
       } else {
-        setRedeemSuccess(data.message || "¡Premio reclamado con éxito!");
+        setRedeemSuccess(data.message || "¡Beneficio reclamado con éxito!");
         setTimeout(() => {
           window.location.reload();
         }, 1200);
@@ -164,6 +236,7 @@ function CustomerDetailModal({
       setRedeemError("Error de conexión con el servidor");
     } finally {
       setIsRedeeming(false);
+      setRedeemingThreshold(null);
     }
   };
 
@@ -184,9 +257,9 @@ function CustomerDetailModal({
       });
       const data = await res.json();
       if (!data.success) {
-        setTransferError(data.error || "Error al transferir corte");
+        setTransferError(data.error || `Error al transferir ${terms.rewardUnitSingular}`);
       } else {
-        setTransferSuccess(data.message || "Corte transferido con éxito");
+        setTransferSuccess(data.message || `${capitalizeFirst(terms.rewardUnitSingular)} transferido con éxito`);
         setTimeout(() => {
           window.location.reload();
         }, 1200);
@@ -221,7 +294,7 @@ function CustomerDetailModal({
               </h3>
               {canRedeem && (
                 <span className="px-2 py-0.5 bg-emerald-950/60 border border-emerald-500 text-emerald-300 font-mono text-[9px] uppercase tracking-wider font-bold animate-pulse">
-                  🎁 PREMIO DISPONIBLE
+                  🎁 {isCustomLoyalty ? "BENEFICIO DISPONIBLE" : "PREMIO DISPONIBLE"}
                 </span>
               )}
               {customer.isNewThisMonth && (
@@ -273,7 +346,7 @@ function CustomerDetailModal({
               {customer.cutsCount}
             </p>
             <p className="font-mono text-[9px] uppercase text-[#5c554c] tracking-wider">
-              Cortes Acumulados
+              {capitalizeFirst(terms.rewardUnitPlural)} Acumulados
             </p>
           </div>
           <div className="bg-[#0a0807] p-3">
@@ -296,28 +369,75 @@ function CustomerDetailModal({
 
         {/* Barra de Fidelidad y Acciones Rápidas */}
         <div className="p-4 bg-[#0a0807]/50 border-b border-[#2a2520] space-y-3">
-          <LoyaltyBar cutsCount={customer.cutsCount} requiredCuts={requiredCuts} />
+          <LoyaltyBar
+            cutsCount={customer.cutsCount}
+            requiredCuts={requiredCuts}
+            terms={terms}
+            tiers={tiers}
+            redemptions={redemptions}
+            isCustomLoyalty={isCustomLoyalty}
+          />
+
+          {isCustomLoyalty && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {tiers.map((tier) => {
+                const isAvailable = availableTiers.some((t) => t.threshold === tier.threshold);
+                const isClaimed = claimedThresholds.has(tier.threshold);
+                const isReached = customer.cutsCount >= tier.threshold;
+                const chipClass = isAvailable
+                  ? "bg-emerald-950/40 border-emerald-600 text-emerald-300"
+                  : isClaimed
+                  ? "bg-[#2a2520] border-[#3a3530] text-[#a89e90]"
+                  : isReached
+                  ? "bg-amber-950/30 border-amber-700 text-amber-300"
+                  : "bg-[#0a0807] border-[#2a2520] text-[#5c554c]";
+                return (
+                  <span
+                    key={tier.threshold}
+                    className={`px-2.5 py-1 border rounded font-mono text-[10px] ${chipClass}`}
+                  >
+                    {isAvailable ? "🎁" : isClaimed ? "✓" : "○"} {tier.label} ·{" "}
+                    {formatOrdinal(tier.threshold)} {terms.rewardUnitSingular}
+                  </span>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-2">
-            {canRedeem && (
+            {availableTiers.map((tier) => (
               <button
-                onClick={handleRedeem}
+                key={tier.threshold}
+                onClick={() => handleRedeem(tier.threshold)}
                 disabled={isRedeeming}
                 className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs py-2 px-3 rounded uppercase tracking-wider font-bold transition-colors disabled:opacity-50"
               >
-                {isRedeeming ? "Procesando..." : "🎁 Reclamar Corte Gratuito"}
+                {isRedeeming && redeemingThreshold === tier.threshold
+                  ? "Procesando..."
+                  : `🎁 Reclamar ${tier.label}`}
               </button>
-            )}
+            ))}
 
             {canTransfer && (
               <button
                 onClick={() => setShowTransferModal(true)}
                 className="bg-[#2a2520] hover:bg-[#3a3530] text-[#f3ece1] font-mono text-xs py-2 px-3 rounded uppercase tracking-wider transition-colors flex items-center gap-1.5"
               >
-                <span>🔄</span> Transferir 1 Corte (Referidos)
+                <span>🔄</span> Transferir 1 {capitalizeFirst(terms.rewardUnitSingular)} (Referidos)
               </button>
             )}
           </div>
+
+          {!allowTransfers && (
+            <p className="font-mono text-[10px] text-[#5c554c]">
+              🔒 La tarjeta de {terms.rewardUnitPlural} es intransferible.
+            </p>
+          )}
+          {isSynthetic && (
+            <p className="font-mono text-[10px] text-[#5c554c]">
+              Los clientes sin registro (Consumidor Final) no acumulan ni reclaman beneficios.
+            </p>
+          )}
 
           {redeemSuccess && (
             <p className="text-xs font-mono text-emerald-400 bg-emerald-950/40 p-2 border border-emerald-800 rounded">
@@ -336,7 +456,8 @@ function CustomerDetailModal({
           <div className="p-4 bg-[#1a1715] border-b border-[#3a332c] space-y-3">
             <div className="flex justify-between items-center">
               <h4 className="font-mono text-xs uppercase tracking-wider text-[#d97644] font-bold flex items-center gap-1.5">
-                <span>🔄</span> Buscar cliente referidor (a quien se sumará el corte)
+                <span>🔄</span> Buscar cliente referidor (a quien se sumará el{" "}
+                {terms.rewardUnitSingular})
               </h4>
               <button
                 onClick={() => setShowTransferModal(false)}
@@ -346,7 +467,7 @@ function CustomerDetailModal({
               </button>
             </div>
             <p className="text-xs font-sans text-[#a89e90]">
-              Escribe el nombre o WhatsApp del cliente que lo recomendó. Elige al cliente de la lista de coincidentes para darle su corte.
+              Escribe el nombre o WhatsApp del cliente que lo recomendó. Elige al cliente de la lista de coincidentes para darle su {terms.rewardUnitSingular}.
             </p>
 
             <div className="relative">
@@ -391,7 +512,7 @@ function CustomerDetailModal({
                       </div>
                       <div className="text-right">
                         <span className="text-[10px] px-2 py-0.5 bg-[#2a2520] rounded text-[#d97644]">
-                          {pt.cutsCount} cortes
+                          {pt.cutsCount} {terms.rewardUnitPlural}
                         </span>
                         {isSelected && <span className="ml-2 text-emerald-400">✓ Seleccionado</span>}
                       </div>
@@ -430,7 +551,7 @@ function CustomerDetailModal({
           {customer.redemptions && customer.redemptions.length > 0 && (
             <div className="space-y-2">
               <p className="font-mono text-[10px] tracking-[0.25em] uppercase text-emerald-400 font-bold">
-                🎁 Premios Reclamados ({customer.redemptions.length})
+                🎁 {isCustomLoyalty ? "Beneficios" : "Premios"} Reclamados ({customer.redemptions.length})
               </p>
               <div className="space-y-1.5">
                 {customer.redemptions.map((r) => (
@@ -439,7 +560,8 @@ function CustomerDetailModal({
                     className="bg-emerald-950/20 border border-emerald-900/50 p-2.5 rounded text-xs font-mono flex justify-between items-center"
                   >
                     <span className="text-emerald-300">
-                      ✓ Corte Gratuito Reclamado (tenía {r.cutsAtRedemption} cortes)
+                      ✓ {r.rewardLabel || getDefaultRewardLabel(terms)} Reclamado (tenía{" "}
+                      {r.cutsAtRedemption} {terms.rewardUnitPlural})
                     </span>
                     <span className="text-[#a89e90] text-[10px]">
                       {new Date(r.redeemedAt).toLocaleDateString("es-EC", {
@@ -555,10 +677,16 @@ function CustomerCard({
   customer,
   requiredCuts,
   onClick,
+  terms,
+  tiers,
+  isCustomLoyalty,
 }: {
   customer: EnrichedCustomer;
   requiredCuts: number;
   onClick: () => void;
+  terms: TenantTerms;
+  tiers: LoyaltyTier[];
+  isCustomLoyalty: boolean;
 }) {
   const lastVisitStr = customer.lastVisitAt
     ? new Date(customer.lastVisitAt).toLocaleDateString("es-EC", {
@@ -576,7 +704,12 @@ function CustomerCard({
       )
     : null;
 
-  const canRedeem = customer.cutsCount >= requiredCuts;
+  const isSynthetic = customer.id === "cf-profile-synthetic" || customer.whatsapp === "CF";
+  const redemptions = customer.redemptions ?? [];
+  const availableTiers = isSynthetic
+    ? []
+    : getAvailableTiers(customer.cutsCount, redemptions, tiers);
+  const canRedeem = availableTiers.length > 0;
 
   return (
     <div
@@ -603,7 +736,9 @@ function CustomerCard({
         <div className="flex flex-col items-end gap-1 ml-3 shrink-0">
           {canRedeem && (
             <span className="px-2 py-0.5 bg-emerald-950/80 border border-emerald-500 text-emerald-300 font-mono text-[9px] uppercase tracking-wider font-bold animate-pulse">
-              🎁 Premio Listo
+              🎁 {isCustomLoyalty
+                ? availableTiers.map((t) => t.shortLabel || t.label).join(" + ")
+                : "Premio Listo"}
             </span>
           )}
           {customer.cutsCount >= 8 && (
@@ -655,7 +790,7 @@ function CustomerCard({
             {customer.cutsCount}
           </p>
           <p className="font-mono text-[9px] uppercase text-[#5c554c] tracking-wider">
-            Cortes
+            {capitalizeFirst(terms.rewardUnitPlural)}
           </p>
         </div>
         <div className="bg-[#0a0807] p-2.5">
@@ -676,9 +811,9 @@ function CustomerCard({
         </div>
       </div>
 
-      {/* Último corte */}
+      {/* Último movimiento */}
       <div className="flex justify-between items-center mb-3 font-mono text-[10px]">
-        <span className="text-[#5c554c]">Último corte:</span>
+        <span className="text-[#5c554c]">Último {terms.rewardUnitSingular}:</span>
         <span className="text-[#a89e90]">
           {lastVisitStr}
           {daysSinceVisit !== null && (
@@ -694,11 +829,18 @@ function CustomerCard({
       </div>
 
       {/* Barra de fidelidad */}
-      <LoyaltyBar cutsCount={customer.cutsCount} requiredCuts={requiredCuts} />
+      <LoyaltyBar
+        cutsCount={customer.cutsCount}
+        requiredCuts={requiredCuts}
+        terms={terms}
+        tiers={tiers}
+        redemptions={redemptions}
+        isCustomLoyalty={isCustomLoyalty}
+      />
 
       {/* Indicador de ver historial */}
       <div className="mt-3 pt-2 border-t border-[#2a2520]/50 flex justify-between items-center font-mono text-[9px] text-[#5c554c] group-hover:text-[#d97644] transition-colors">
-        <span>Ver historial / Reclamar premio</span>
+        <span>Ver historial / Reclamar {isCustomLoyalty ? "beneficio" : "premio"}</span>
         <span>🔍 Ver detalle →</span>
       </div>
     </div>
@@ -738,8 +880,12 @@ export default function ClientesTabs({
   requiredCuts,
   loyaltyMode,
   vertical,
+  customTerms,
+  tiers,
+  allowTransfers,
 }: ClientesTabsProps) {
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
+  const isCustomLoyalty = tiers.length > 1 || Boolean(customTerms);
   const [activeTab, setActiveTab] = useState<"todos" | "nuevos" | "recurrentes">(
     (["todos", "nuevos", "recurrentes"].includes(initialTab)
       ? initialTab
@@ -848,6 +994,9 @@ export default function ClientesTabs({
               customer={customer}
               requiredCuts={requiredCuts}
               onClick={() => setSelectedCustomer(customer)}
+              terms={terms}
+              tiers={tiers}
+              isCustomLoyalty={isCustomLoyalty}
             />
           ))}
         </div>
@@ -860,6 +1009,10 @@ export default function ClientesTabs({
           requiredCuts={requiredCuts}
           allCustomers={customers}
           onClose={() => setSelectedCustomer(null)}
+          terms={terms}
+          tiers={tiers}
+          allowTransfers={allowTransfers}
+          isCustomLoyalty={isCustomLoyalty}
         />
       )}
     </div>

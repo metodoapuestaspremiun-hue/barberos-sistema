@@ -2,7 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import {
+  getTenantTerms,
+  parseCustomTerms,
+  type TenantTermsOverrides,
+} from "@/lib/tenant-dictionary";
+import { parseLoyaltyTiers } from "@/lib/loyalty";
+
+interface TierForm {
+  threshold: string;
+  label: string;
+  shortLabel: string;
+}
 
 interface SettingsProps {
   initialData: {
@@ -13,6 +24,9 @@ interface SettingsProps {
     businessInfo: string | null;
     requiredCuts: number;
     vertical?: string | null;
+    customTerms?: string | null;
+    loyaltyTiers?: string | null;
+    allowTransfers?: boolean;
   };
   isPremium: boolean;
 }
@@ -23,6 +37,10 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const initialBaseTerms = getTenantTerms(initialData.vertical);
+  const initialCustomTerms = parseCustomTerms(initialData.customTerms);
+  const initialTiers = parseLoyaltyTiers(initialData.loyaltyTiers) ?? [];
+
   const [formData, setFormData] = useState({
     riskThresholdNormal: initialData.riskThresholdNormal,
     riskThresholdAt: initialData.riskThresholdAt,
@@ -31,9 +49,36 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
     businessInfo: initialData.businessInfo || "",
     requiredCuts: initialData.requiredCuts,
     vertical: initialData.vertical || "BARBERIA",
+    rewardUnitSingular:
+      initialCustomTerms.rewardUnitSingular || initialBaseTerms.rewardUnitSingular,
+    rewardUnitPlural:
+      initialCustomTerms.rewardUnitPlural || initialBaseTerms.rewardUnitPlural,
+    allowTransfers: initialData.allowTransfers ?? true,
   });
 
-  const terms = getTenantTerms(formData.vertical);
+  const [tiers, setTiers] = useState<TierForm[]>(
+    initialTiers.map((tier) => ({
+      threshold: String(tier.threshold),
+      label: tier.label,
+      shortLabel: tier.shortLabel || "",
+    }))
+  );
+
+  const verticalBaseTerms = getTenantTerms(formData.vertical);
+  const formOverrides: TenantTermsOverrides = {
+    rewardUnitSingular:
+      formData.rewardUnitSingular.trim() || verticalBaseTerms.rewardUnitSingular,
+    rewardUnitPlural:
+      formData.rewardUnitPlural.trim() || verticalBaseTerms.rewardUnitPlural,
+  };
+  if (
+    formOverrides.rewardUnitSingular !== verticalBaseTerms.rewardUnitSingular ||
+    formOverrides.rewardUnitPlural !== verticalBaseTerms.rewardUnitPlural
+  ) {
+    formOverrides.actionButtonText = `REGISTRAR ${formOverrides.rewardUnitSingular!.toUpperCase()}`;
+  }
+  const terms = getTenantTerms(formData.vertical, formOverrides);
+  const hasCustomLoyaltyTiers = tiers.length > 0;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -47,13 +92,61 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
     setSuccess(false);
 
     try {
+      const requiredCutsValue = parseInt(formData.requiredCuts.toString());
+      const singular = formData.rewardUnitSingular.trim() || verticalBaseTerms.rewardUnitSingular;
+      const plural = formData.rewardUnitPlural.trim() || verticalBaseTerms.rewardUnitPlural;
+
+      const unitChanged =
+        singular !== verticalBaseTerms.rewardUnitSingular ||
+        plural !== verticalBaseTerms.rewardUnitPlural;
+      let customTermsPayload: TenantTermsOverrides | null = null;
+      if (unitChanged || initialData.customTerms) {
+        customTermsPayload = {
+          rewardUnitSingular: singular,
+          rewardUnitPlural: plural,
+          actionButtonText: `REGISTRAR ${singular.toUpperCase()}`,
+        };
+      }
+
+      const cleanedTiers = tiers.map((tier) => {
+        const threshold = parseInt(tier.threshold, 10);
+        if (!Number.isFinite(threshold) || threshold < 1) {
+          throw new Error("Cada beneficio debe tener una cantidad de servicios válida.");
+        }
+        if (!tier.label.trim()) {
+          throw new Error("Cada beneficio debe tener un nombre (ej: 30% de descuento).");
+        }
+        return {
+          threshold,
+          label: tier.label.trim(),
+          ...(tier.shortLabel.trim() ? { shortLabel: tier.shortLabel.trim() } : {}),
+        };
+      });
+
+      if (cleanedTiers.length > 0) {
+        const sortedTiers = [...cleanedTiers].sort((a, b) => a.threshold - b.threshold);
+        const uniqueThresholds = new Set(sortedTiers.map((tier) => tier.threshold));
+        if (uniqueThresholds.size !== sortedTiers.length) {
+          throw new Error("No puede haber dos beneficios en el mismo número de servicios.");
+        }
+        const finalThreshold = sortedTiers[sortedTiers.length - 1].threshold;
+        if (finalThreshold !== requiredCutsValue) {
+          throw new Error(
+            `El último beneficio debe coincidir con los ${plural} para premio (${requiredCutsValue}).`
+          );
+        }
+      }
+
       const payload: Record<string, unknown> = {
         riskThresholdNormal: parseFloat(formData.riskThresholdNormal.toString()),
         riskThresholdAt: parseFloat(formData.riskThresholdAt.toString()),
         loyaltyMode: formData.loyaltyMode,
         visitDurationMin: formData.visitDurationMin === "" ? null : parseInt(formData.visitDurationMin.toString()),
-        requiredCuts: parseInt(formData.requiredCuts.toString()),
+        requiredCuts: requiredCutsValue,
         vertical: formData.vertical,
+        customTerms: customTermsPayload,
+        loyaltyTiers: cleanedTiers.length > 0 ? cleanedTiers : null,
+        allowTransfers: formData.allowTransfers,
       };
 
       if (isPremium) {
@@ -234,7 +327,9 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
         <div>
           <h2 className="text-lg text-[#f3ece1] font-display font-light tracking-wide mb-1">Modo de Fidelidad</h2>
           <p className="text-sm text-[#a89e90] font-sans">
-            ¿Cómo cuentas las visitas para premios ({terms.rewardUnitPlural} gratis)?
+            {hasCustomLoyaltyTiers
+              ? "¿Cómo cuentas las visitas para tus beneficios?"
+              : `¿Cómo cuentas las visitas para premios (${terms.rewardUnitPlural} gratis)?`}
           </p>
         </div>
 
@@ -266,8 +361,169 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
             className="w-full max-w-[200px] bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] p-3 focus:outline-none transition-colors font-mono"
             required
           />
-          <p className="text-xs text-[#5c554c] mt-1">¿Cuántos {terms.rewardUnitPlural} necesita un cliente para ganar su {terms.rewardUnitSingular} gratis? (Mínimo 2, máximo 50)</p>
+          <p className="text-xs text-[#5c554c] mt-1">
+            {hasCustomLoyaltyTiers
+              ? `¿Cuántos ${terms.rewardUnitPlural} necesita un cliente para alcanzar el beneficio final? (Mínimo 2, máximo 50)`
+              : `¿Cuántos ${terms.rewardUnitPlural} necesita un cliente para ganar su ${terms.rewardUnitSingular} gratis? (Mínimo 2, máximo 50)`}
+          </p>
         </div>
+      </div>
+
+      {/* Textos y Beneficios por Nivel */}
+      <div className="bg-[#131110] border border-[#2a2520] p-6 space-y-6">
+        <div>
+          <h2 className="text-lg text-[#f3ece1] font-display font-light tracking-wide mb-1">
+            Textos y Beneficios del Negocio
+          </h2>
+          <p className="text-sm text-[#a89e90] font-sans">
+            Esta configuración aplica solo a tu negocio. Personaliza cómo se llama cada unidad
+            y los beneficios que se desbloquean al acumular.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-widest text-[#a89e90] font-mono">
+              Unidad en singular
+            </label>
+            <input
+              type="text"
+              value={formData.rewardUnitSingular}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, rewardUnitSingular: e.target.value }))
+              }
+              placeholder="Ej: servicio"
+              className="w-full bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] p-3 focus:outline-none transition-colors font-sans"
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-widest text-[#a89e90] font-mono">
+              Unidad en plural
+            </label>
+            <input
+              type="text"
+              value={formData.rewardUnitPlural}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, rewardUnitPlural: e.target.value }))
+              }
+              placeholder="Ej: servicios"
+              className="w-full bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] p-3 focus:outline-none transition-colors font-sans"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs uppercase tracking-widest text-[#a89e90] font-mono">
+              Beneficios por nivel (opcional)
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setTiers((prev) => [
+                  ...prev,
+                  {
+                    threshold: String(
+                      prev.length > 0
+                        ? Number(prev[prev.length - 1].threshold) + 1
+                        : formData.requiredCuts
+                    ),
+                    label: "",
+                    shortLabel: "",
+                  },
+                ])
+              }
+              className="px-3 py-1.5 border border-[#2a2520] bg-[#0a0807] text-[#f3ece1] font-mono text-[10px] uppercase tracking-wider hover:border-[#d97644] transition-colors"
+            >
+              + Agregar nivel
+            </button>
+          </div>
+
+          {tiers.length === 0 ? (
+            <p className="text-xs text-[#5c554c] font-mono">
+              Sin niveles personalizados: se entrega un premio único al completar los{" "}
+              {formData.requiredCuts} {terms.rewardUnitPlural}.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {tiers.map((tier, index) => (
+                <div
+                  key={index}
+                  className="grid grid-cols-1 sm:grid-cols-[90px_1fr_150px_auto] gap-2 items-center bg-[#0a0807] border border-[#2a2520] p-3"
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={tier.threshold}
+                    onChange={(e) =>
+                      setTiers((prev) =>
+                        prev.map((t, i) =>
+                          i === index ? { ...t, threshold: e.target.value } : t
+                        )
+                      )
+                    }
+                    placeholder="N.º"
+                    className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2 font-mono text-xs focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={tier.label}
+                    onChange={(e) =>
+                      setTiers((prev) =>
+                        prev.map((t, i) =>
+                          i === index ? { ...t, label: e.target.value } : t
+                        )
+                      )
+                    }
+                    placeholder="Ej: 30% de descuento"
+                    className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2 font-sans text-xs focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={tier.shortLabel}
+                    onChange={(e) =>
+                      setTiers((prev) =>
+                        prev.map((t, i) =>
+                          i === index ? { ...t, shortLabel: e.target.value } : t
+                        )
+                      )
+                    }
+                    placeholder="Etiqueta corta"
+                    className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2 font-sans text-xs focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setTiers((prev) => prev.filter((_, i) => i !== index))}
+                    className="px-2 py-2 text-red-400 hover:text-red-300 font-mono text-xs"
+                    title="Eliminar nivel"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-xs text-[#5c554c]">
+            Ej: nivel 5 → &quot;30% de descuento&quot;, nivel 10 → &quot;60% de descuento&quot;.
+            El último nivel debe coincidir con los {terms.rewardUnitPlural} para premio.
+          </p>
+        </div>
+
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={formData.allowTransfers}
+            onChange={(e) =>
+              setFormData((prev) => ({ ...prev, allowTransfers: e.target.checked }))
+            }
+            className="mt-1 accent-[#d97644]"
+          />
+          <span className="text-sm text-[#a89e90] font-sans">
+            Permitir transferir {terms.rewardUnitPlural} entre clientes (referidos).
+            Si lo desmarcas, la tarjeta de {terms.rewardUnitPlural} será intransferible.
+          </span>
+        </label>
       </div>
 
       {/* Duración de la Visita */}

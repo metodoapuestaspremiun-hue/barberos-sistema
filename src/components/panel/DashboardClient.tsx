@@ -18,6 +18,7 @@ export interface DashboardClientProps {
   barbershopId: string;
   barbershopName: string;
   vertical?: string | null;
+  customTerms?: string | null;
   isPremium: boolean;
   healthScore: number;
   healthStatus: string;
@@ -69,6 +70,7 @@ export default function DashboardClient({
   barbershopId,
   barbershopName,
   vertical,
+  customTerms,
   isPremium,
   healthScore,
   healthStatus,
@@ -88,7 +90,7 @@ export default function DashboardClient({
   motorWidget,
 }: DashboardClientProps) {
   const [activeTab, setActiveTab] = useState<TabId>("reputacion");
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
 
   const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
 
@@ -174,7 +176,11 @@ export default function DashboardClient({
                 </p>
               </div>
             </div>
-            <RegisterVisitButton barbershopId={barbershopId} vertical={vertical} />
+            <RegisterVisitButton
+              barbershopId={barbershopId}
+              vertical={vertical}
+              customTerms={customTerms}
+            />
           </div>
         }
         overlay={
@@ -335,7 +341,7 @@ export default function DashboardClient({
             <MetricTile
               label="Total Recurrentes"
               value={recurrentCustomers}
-              caption="2+ cortes registrados"
+              caption={`2+ ${terms.rewardUnitPlural} registrados`}
               icon="✓"
               accent="green"
             />

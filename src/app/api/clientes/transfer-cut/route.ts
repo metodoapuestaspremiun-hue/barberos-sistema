@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { getTenantTerms, capitalizeFirst } from "@/lib/tenant-dictionary";
 
 const TransferSchema = z.object({
   fromProfileId: z.string().min(1, "fromProfileId es requerido"),
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
 
     if (fromProfileId === toProfileId) {
       return NextResponse.json(
-        { success: false, error: "No puedes transferir un corte al mismo perfil" },
+        { success: false, error: "No puedes transferir al mismo perfil" },
         { status: 400 }
       );
     }
@@ -66,19 +67,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verificar que el origen tenga al menos 1 corte
+    // Verificar que el origen tenga al menos 1 unidad y que el negocio permita transferencias
     // Usar el loyaltyMode de la barbería para saber qué contador consultar
     const barbershop = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { loyaltyMode: true },
+      select: { loyaltyMode: true, allowTransfers: true, vertical: true, customTerms: true },
     });
+
+    const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
+    const unitSingular = capitalizeFirst(terms.rewardUnitSingular);
+
+    if (barbershop && barbershop.allowTransfers === false) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `La tarjeta de ${terms.rewardUnitPlural} de este negocio es intransferible`,
+        },
+        { status: 400 }
+      );
+    }
 
     const isByAccount = barbershop?.loyaltyMode === "BY_ACCOUNT";
     const fromCutsCount = isByAccount ? fromProfile.customer.cutsCount : fromProfile.cutsCount;
 
     if (fromCutsCount < 1) {
       return NextResponse.json(
-        { success: false, error: "El cliente de origen no tiene cortes para transferir" },
+        { success: false, error: `El cliente de origen no tiene ${terms.rewardUnitPlural} para transferir` },
         { status: 400 }
       );
     }
@@ -141,7 +155,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Corte transferido de "${fromProfile.name || "Sin Nombre"}" a "${toProfile.name || "Sin Nombre"}"`,
+      message: `${unitSingular} transferido de "${fromProfile.name || "Sin Nombre"}" a "${toProfile.name || "Sin Nombre"}"`,
     });
   } catch (error) {
     console.error("[Transfer Cut API] Error:", error);

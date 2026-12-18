@@ -8,6 +8,7 @@ import ClientesTabs from "@/components/panel/ClientesTabs";
 import ExportDataButton from "@/components/panel/ExportDataButton";
 import CustomerRegistrationQRCard from "@/components/panel/CustomerRegistrationQRCard";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { resolveLoyaltyTiers } from "@/lib/loyalty";
 
 export default async function ClientesPage({
   searchParams,
@@ -89,6 +90,8 @@ export default async function ClientesPage({
       .map((r) => ({
         id: r.id,
         cutsAtRedemption: r.cutsAtRedemption,
+        rewardThreshold: r.rewardThreshold,
+        rewardLabel: r.rewardLabel,
         redeemedAt: r.redeemedAt.toISOString(),
       }));
 
@@ -167,12 +170,19 @@ export default async function ClientesPage({
   }
 
   const requiredCuts = barbershop?.requiredCuts ?? 5;
+  const loyaltyTiers = resolveLoyaltyTiers({
+    requiredCuts,
+    vertical: barbershop?.vertical,
+    customTerms: barbershop?.customTerms,
+    loyaltyTiers: barbershop?.loyaltyTiers,
+  });
+  const allowTransfers = barbershop?.allowTransfers ?? true;
 
   const totalProfiles = enrichedProfiles.length;
   const recurrentProfiles = enrichedProfiles.filter((p) => p.isRecurrent).length;
   const newThisMonth = enrichedProfiles.filter((p) => p.isNewThisMonth).length;
 
-  const terms = getTenantTerms(barbershop?.vertical);
+  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
   const accentOv = isGabinete ? terms.accentColor : undefined;
 
@@ -232,6 +242,7 @@ export default async function ClientesPage({
         barbershopId={barbershopId}
         barbershopName={barbershop?.name || "Tu Negocio"}
         vertical={barbershop?.vertical}
+        customTerms={barbershop?.customTerms}
       />
 
       {/* TABS DE CLIENTES */}
@@ -241,6 +252,9 @@ export default async function ClientesPage({
         requiredCuts={requiredCuts}
         loyaltyMode={barbershop?.loyaltyMode ?? "BY_PROFILE"}
         vertical={barbershop?.vertical}
+        customTerms={barbershop?.customTerms}
+        tiers={loyaltyTiers}
+        allowTransfers={allowTransfers}
       />
     </div>
   );

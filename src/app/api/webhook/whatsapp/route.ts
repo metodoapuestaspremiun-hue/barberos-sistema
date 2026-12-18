@@ -254,11 +254,17 @@ async function processMessage(payload: WebhookPayload) {
     ]);
 
     // PRIORIDAD 1: Enviar respuesta por WhatsApp PRIMERO (latencia mínima para el cliente)
+    const checkinTerms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+    const checkinIcon = (barbershop.vertical || "").toUpperCase() === "GABINETE" || (barbershop.vertical || "").toUpperCase() === "SALON" || (barbershop.vertical || "").toUpperCase() === "ESTILISTA"
+      ? "💅"
+      : (barbershop.vertical || "").toUpperCase() === "NEGOCIO"
+      ? "🏪"
+      : "✂️";
     sendWhatsAppMessage({
       instance: barbershop.evolutionInstance,
       apiKey: barbershop.evolutionApiKey,
       to: whatsapp,
-      message: "¡Gracias! Avisándole a tu peluquero para registrar tu corte. ✂️",
+      message: `¡Gracias! Avisándole a tu ${checkinTerms.staffSingular.toLowerCase()} para registrar tu ${checkinTerms.rewardUnitSingular}. ${checkinIcon}`,
     }).catch((err) => console.error("[WA Reply] Error:", err));
 
     // PRIORIDAD 2: Enviar notificaciones push al barbero en segundo plano (no bloquea)
@@ -268,7 +274,7 @@ async function processMessage(payload: WebhookPayload) {
       })
       .then((subs) => {
         const customerName = customer?.name || "Cliente Frecuente";
-        const terms = getTenantTerms(barbershop.vertical);
+        const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
         const icon = (barbershop.vertical || "").toUpperCase() === "GABINETE" || (barbershop.vertical || "").toUpperCase() === "SALON" || (barbershop.vertical || "").toUpperCase() === "ESTILISTA"
           ? "💅"
           : (barbershop.vertical || "").toUpperCase() === "NEGOCIO"

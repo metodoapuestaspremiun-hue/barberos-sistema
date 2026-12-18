@@ -7,14 +7,18 @@ interface RegistrationFormProps {
   barbershopId: string;
   barbershopName: string;
   vertical?: string | null;
+  customTerms?: string | null;
+  welcomeBenefitText?: string;
 }
 
 export default function RegistrationForm({
   barbershopId,
   barbershopName,
   vertical,
+  customTerms,
+  welcomeBenefitText,
 }: RegistrationFormProps) {
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +88,7 @@ export default function RegistrationForm({
           ¡Registro Exitoso!
         </h2>
         <p className="text-[#a89e90] font-sans font-light max-w-sm mb-8">
-          Ya estás en el sistema de {barbershopName}. ¡Avisa a tu {terms.staffSingular.toLowerCase()} para comenzar a acumular {terms.rewardUnitPlural} gratis!
+          Ya estás en el sistema de {barbershopName}. ¡Avisa a tu {terms.staffSingular.toLowerCase()} para {welcomeBenefitText || `comenzar a acumular ${terms.rewardUnitPlural} gratis`}!
         </p>
         <button
           onClick={() => window.location.reload()}

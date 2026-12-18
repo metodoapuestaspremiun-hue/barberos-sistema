@@ -4,6 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
 import { getProgressBar } from "@/lib/progress";
 import { getEcuadorHour } from "@/lib/time-ec";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
+import {
+  buildCustomLoyaltyVisitMessage,
+  parseLoyaltyTiers,
+  resolveLoyaltyTiers,
+} from "@/lib/loyalty";
 
 const VisitSchema = z.object({
   barbershopId: z.string().min(1, "barbershopId es requerido"),
@@ -51,6 +57,10 @@ export async function POST(request: NextRequest) {
         requiredCuts: true,
         evolutionInstance: true,
         evolutionApiKey: true,
+        vertical: true,
+        customTerms: true,
+        loyaltyTiers: true,
+        loyaltyMode: true,
       },
     });
 
@@ -134,8 +144,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    let updatedProfile: { cutsCount: number } | null = null;
     if (profileIdToUse) {
-      await prisma.customerProfile.update({
+      updatedProfile = await prisma.customerProfile.update({
         where: { id: profileIdToUse },
         data: { cutsCount: { increment: 1 } }
       });
@@ -158,18 +169,33 @@ export async function POST(request: NextRequest) {
 
 
     const { requiredCuts, evolutionInstance, evolutionApiKey } = barbershop;
-    const cutsInCurrentCycle = customer.cutsCount % requiredCuts === 0 && customer.cutsCount > 0
-      ? requiredCuts
-      : customer.cutsCount % requiredCuts;
-
-    const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts);
-    const remaining = requiredCuts - cutsInCurrentCycle;
+    const activeCutsCount =
+      barbershop.loyaltyMode === "BY_ACCOUNT"
+        ? customer.cutsCount
+        : (updatedProfile?.cutsCount ?? customer.cutsCount);
 
     let message = "";
-    if (cutsInCurrentCycle >= requiredCuts) {
-      message = `✂️ ¡Corte registrado!\n\nTu progreso: ${progressBar}\n\n🎉 ¡FELICIDADES! Has completado tus cortes y ganado tu RECOMPENSA GRATUITA. 🎁\n\n📌 *Reclama tu premio directamente en caja en tu próxima visita.* ¡Comparte la experiencia con tus amigos y recomendados para que ellos también aprovechen sus recompensas!\n\nPor favor, responde del 1 al 5 para calificar la atención de hoy.`;
+    if (parseLoyaltyTiers(barbershop.loyaltyTiers)) {
+      const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+      const tiers = resolveLoyaltyTiers(barbershop);
+      message = `${buildCustomLoyaltyVisitMessage({
+        terms,
+        tiers,
+        cutsCount: activeCutsCount,
+      })}\n\nPor favor, responde del 1 al 5 para calificar la atención de hoy.`;
     } else {
-      message = `✂️ ¡Corte registrado!\n\nTu progreso: ${progressBar}\n\n¡Te faltan ${remaining} cortes para tu premio!\n\nPor favor, responde del 1 al 5 me para calificar la atención de hoy.`;
+      const cutsInCurrentCycle = customer.cutsCount % requiredCuts === 0 && customer.cutsCount > 0
+        ? requiredCuts
+        : customer.cutsCount % requiredCuts;
+
+      const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts);
+      const remaining = requiredCuts - cutsInCurrentCycle;
+
+      if (cutsInCurrentCycle >= requiredCuts) {
+        message = `✂️ ¡Corte registrado!\n\nTu progreso: ${progressBar}\n\n🎉 ¡FELICIDADES! Has completado tus cortes y ganado tu RECOMPENSA GRATUITA. 🎁\n\n📌 *Reclama tu premio directamente en caja en tu próxima visita.* ¡Comparte la experiencia con tus amigos y recomendados para que ellos también aprovechen sus recompensas!\n\nPor favor, responde del 1 al 5 para calificar la atención de hoy.`;
+      } else {
+        message = `✂️ ¡Corte registrado!\n\nTu progreso: ${progressBar}\n\n¡Te faltan ${remaining} cortes para tu premio!\n\nPor favor, responde del 1 al 5 me para calificar la atención de hoy.`;
+      }
     }
 
     await sendWhatsAppMessage({

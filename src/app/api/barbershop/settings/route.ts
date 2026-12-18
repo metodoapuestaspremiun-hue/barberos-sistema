@@ -10,6 +10,25 @@ const settingsSchema = z.object({
   businessInfo: z.string().max(2000).nullable().optional(),
   requiredCuts: z.number().min(2).max(50).optional(),
   vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).optional(),
+  customTerms: z
+    .object({
+      rewardUnitSingular: z.string().min(1).max(40).optional(),
+      rewardUnitPlural: z.string().min(1).max(40).optional(),
+      actionButtonText: z.string().min(1).max(60).optional(),
+    })
+    .nullable()
+    .optional(),
+  loyaltyTiers: z
+    .array(
+      z.object({
+        threshold: z.number().int().min(1).max(50),
+        label: z.string().min(1).max(80),
+        shortLabel: z.string().max(60).nullable().optional(),
+      })
+    )
+    .nullable()
+    .optional(),
+  allowTransfers: z.boolean().optional(),
 });
 
 export async function PATCH(request: NextRequest) {
@@ -40,6 +59,26 @@ export async function PATCH(request: NextRequest) {
     if (data.businessInfo !== undefined) updateData.businessInfo = data.businessInfo;
     if (data.requiredCuts !== undefined) updateData.requiredCuts = data.requiredCuts;
     if (data.vertical !== undefined) updateData.vertical = data.vertical;
+    if (data.customTerms !== undefined) {
+      updateData.customTerms = data.customTerms ? JSON.stringify(data.customTerms) : null;
+    }
+    if (data.loyaltyTiers !== undefined) {
+      updateData.loyaltyTiers =
+        data.loyaltyTiers && data.loyaltyTiers.length > 0
+          ? JSON.stringify(
+              [...data.loyaltyTiers]
+                .map((tier) => ({
+                  threshold: tier.threshold,
+                  label: tier.label.trim(),
+                  ...(tier.shortLabel && tier.shortLabel.trim()
+                    ? { shortLabel: tier.shortLabel.trim() }
+                    : {}),
+                }))
+                .sort((a, b) => a.threshold - b.threshold)
+            )
+          : null;
+    }
+    if (data.allowTransfers !== undefined) updateData.allowTransfers = data.allowTransfers;
 
     const updated = await prisma.barbershop.update({
       where: { id: barbershopId },
@@ -56,6 +95,9 @@ export async function PATCH(request: NextRequest) {
         businessInfo: updated.businessInfo,
         requiredCuts: updated.requiredCuts,
         vertical: updated.vertical,
+        customTerms: updated.customTerms,
+        loyaltyTiers: updated.loyaltyTiers,
+        allowTransfers: updated.allowTransfers,
       },
     });
   } catch (error) {

@@ -7,11 +7,12 @@ import { getTenantTerms } from "@/lib/tenant-dictionary";
 interface RegisterVisitButtonProps {
   barbershopId: string;
   vertical?: string | null;
+  customTerms?: string | null;
 }
 
-export default function RegisterVisitButton({ barbershopId, vertical }: RegisterVisitButtonProps) {
+export default function RegisterVisitButton({ barbershopId, vertical, customTerms }: RegisterVisitButtonProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
 
   return (
     <>
@@ -27,6 +28,8 @@ export default function RegisterVisitButton({ barbershopId, vertical }: Register
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         barbershopId={barbershopId}
+        vertical={vertical}
+        customTerms={customTerms}
       />
     </>
   );

@@ -23,6 +23,9 @@ export default async function ConfiguracionPage() {
       businessInfo: true,
       requiredCuts: true,
       vertical: true,
+      customTerms: true,
+      loyaltyTiers: true,
+      allowTransfers: true,
     },
   });
 
@@ -30,7 +33,7 @@ export default async function ConfiguracionPage() {
     redirect("/login");
   }
 
-  const terms = getTenantTerms(barbershop.vertical);
+  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
   const isPremium = await isPremiumBarbershop(barbershopId);
 
   return (

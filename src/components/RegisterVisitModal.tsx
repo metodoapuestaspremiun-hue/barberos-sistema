@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getTenantTerms, capitalizeFirst } from "@/lib/tenant-dictionary";
 
 interface StaffMember {
   id: string;
@@ -12,13 +13,20 @@ interface RegisterVisitModalProps {
   isOpen: boolean;
   onClose: () => void;
   barbershopId?: string;
+  vertical?: string | null;
+  customTerms?: string | null;
 }
 
 export default function RegisterVisitModal({
   isOpen,
   onClose,
   barbershopId = "",
+  vertical,
+  customTerms,
 }: RegisterVisitModalProps) {
+  const terms = getTenantTerms(vertical, customTerms);
+  const unitSingular = terms.rewardUnitSingular.toLowerCase();
+  const unitSingularCap = capitalizeFirst(terms.rewardUnitSingular);
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [staffId, setStaffId] = useState("");
@@ -68,13 +76,13 @@ export default function RegisterVisitModal({
 
     if (!staffId) {
       setStatus("error");
-      setMessage("⚠️ Debes seleccionar un BARBERO para registrar el corte.");
+      setMessage(`⚠️ Debes seleccionar un ${terms.staffSingular.toLowerCase()} para registrar el ${unitSingular}.`);
       return;
     }
 
     if (!barbershopId) {
       setStatus("error");
-      setMessage("Error: No se ha configurado la barbería");
+      setMessage("Error: No se ha configurado el negocio");
       return;
     }
 
@@ -100,8 +108,8 @@ export default function RegisterVisitModal({
         setStatus("success");
         setMessage(
           isAnonymousVisit
-            ? "✂️ Corte registrado para el Barbero (Consumidor Final)."
-            : "✂️ Corte registrado con éxito. WhatsApp enviado."
+            ? `✨ ${unitSingularCap} registrado para ${terms.staffSingular} (Consumidor Final).`
+            : `✨ ${unitSingularCap} registrado con éxito. WhatsApp enviado.`
         );
         setTimeout(() => {
           handleClose();
@@ -109,7 +117,7 @@ export default function RegisterVisitModal({
       } else {
         const data = await response.json();
         setStatus("error");
-        setMessage(data.error || "Error al registrar el corte");
+        setMessage(data.error || `Error al registrar el ${unitSingular}`);
       }
     } catch {
       setStatus("error");
@@ -146,7 +154,7 @@ export default function RegisterVisitModal({
               Módulo de Caja
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-light text-[#f3ece1]">
-              Registrar Nuevo Corte
+              Registrar Nuevo {unitSingularCap}
             </h2>
           </div>
           <button
@@ -161,15 +169,15 @@ export default function RegisterVisitModal({
           {/* 1. SELECCIÓN DE BARBERO (OBLIGATORIO) */}
           <div>
             <label className="block font-mono text-xs tracking-[0.2em] uppercase text-[#d97644] mb-2 font-medium">
-              Barbero / Atendido Por <span className="text-red-400">*</span>
+              {terms.staffSingular} / Atendido Por <span className="text-red-400">*</span>
             </label>
             {loadingStaff ? (
               <div className="p-3 font-mono text-xs text-[#5c554c] bg-[#0a0807] border border-[#2a2520] animate-pulse">
-                Cargando barberos...
+                Cargando {terms.staffTitle.toLowerCase()}...
               </div>
             ) : staffList.length === 0 ? (
               <div className="p-3 font-mono text-xs text-amber-400 bg-amber-950/20 border border-amber-800/50">
-                ⚠️ No hay barberos registrados. Ve a la pestaña Barberos para agregar a tu equipo.
+                ⚠️ No hay {terms.staffTitle.toLowerCase()} registrados. Ve a la pestaña {terms.staffTitle} para agregar a tu equipo.
               </div>
             ) : (
               <select
@@ -179,7 +187,7 @@ export default function RegisterVisitModal({
                 disabled={status === "loading"}
                 required
               >
-                <option value="">-- Selecciona un Barbero (Requerido) --</option>
+                <option value="">-- Selecciona un {terms.staffSingular} (Requerido) --</option>
                 {staffList.map((s) => (
                   <option key={s.id} value={s.id}>
                     💈 {s.name} {s.role ? `(${s.role})` : ""}
@@ -206,7 +214,7 @@ export default function RegisterVisitModal({
               </button>
             </div>
             <p className="font-mono text-[10px] text-[#5c554c]">
-              Si no se ingresa WhatsApp o se selecciona CF, el corte se asigna directamente al barbero sin requerir datos.
+              Si no se ingresa WhatsApp o se selecciona CF, el {unitSingular} se asigna directamente a {terms.staffSingular.toLowerCase()} sin requerir datos.
             </p>
           </div>
 
@@ -278,7 +286,7 @@ export default function RegisterVisitModal({
               disabled={status === "loading"}
               className="font-mono text-xs tracking-[0.2em] uppercase text-[#0a0807] bg-[#d97644] px-6 py-3 hover:bg-[#e8854f] transition-colors disabled:opacity-50"
             >
-              {status === "loading" ? "Registrando..." : "Registrar Corte"}
+              {status === "loading" ? "Registrando..." : `Registrar ${unitSingularCap}`}
             </button>
             <button
               type="button"

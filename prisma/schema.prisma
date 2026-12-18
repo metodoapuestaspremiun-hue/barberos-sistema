@@ -44,6 +44,10 @@ model Barbershop {
 
   // Director IA — Fuente 2: información del negocio declarada por el dueño (max 2000 chars en frontend)
   businessInfo      String?        @db.Text
+  // Personalización por negocio (JSON)
+  customTerms       String?        @db.Text // Overrides parciales de TenantTerms
+  loyaltyTiers      String?        @db.Text // JSON: [{ threshold, label, shortLabel? }]
+  allowTransfers    Boolean        @default(true)
 
   staff             BarberStaff[]
   customers         BarberCustomer[]
@@ -356,6 +360,8 @@ model LoyaltyRedemption {
   profileId        String   // Perfil que reclamó
   customerId       String   // Cuenta (BarberCustomer)
   cutsAtRedemption Int      // cutsCount al momento del canje
+  rewardThreshold  Int?     // Nivel reclamado (ej. 5 o 10); null en registros legacy
+  rewardLabel      String?  // Nombre del beneficio reclamado
   redeemedAt       DateTime @default(now())
 
   @@index([barbershopId])

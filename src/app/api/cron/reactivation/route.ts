@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
+import {
+  formatOrdinal,
+  parseLoyaltyTiers,
+  resolveLoyaltyTiers,
+} from "@/lib/loyalty";
 
 // Verificar autenticación por header Authorization O por query param ?secret=
 function isAuthorized(request: NextRequest): boolean {
@@ -48,7 +54,21 @@ async function runCron(request: NextRequest) {
         const { barbershop } = customer;
         
         // Mensaje personalizado de reactivación "Te extrañamos"
-        const message = `👋 ¡Hola, ${customer.name || "bro"}! Hace un tiempo que no te vemos por ${barbershop.name}. ✂️\n\nQueremos recordarte que tienes acumulados ${customer.cutsCount} cortes en tu tarjeta de fidelidad virtual. ¡Te faltan pocos para tu premio!\n\nTe esperamos pronto para dejarte nítido. ¡Reserva hoy mismo!`;
+        const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+        const hasCustomLoyalty =
+          parseLoyaltyTiers(barbershop.loyaltyTiers) !== null || Boolean(barbershop.customTerms);
+        let message: string;
+
+        if (hasCustomLoyalty) {
+          const tiers = resolveLoyaltyTiers(barbershop);
+          const nextTier = tiers.find((tier) => tier.threshold > customer.cutsCount);
+          const nextBenefitText = nextTier
+            ? ` Tu próximo beneficio es ${nextTier.label} al ${formatOrdinal(nextTier.threshold)} ${terms.rewardUnitSingular}.`
+            : "";
+          message = `👋 ¡Hola, ${customer.name || "hola"}! Hace un tiempo que no te vemos por ${barbershop.name}. ✨\n\nQueremos recordarte que tienes acumulados ${customer.cutsCount} ${terms.rewardUnitPlural} en tu tarjeta de servicios.${nextBenefitText}\n\nTe esperamos pronto. ¡Agenda hoy mismo!`;
+        } else {
+          message = `👋 ¡Hola, ${customer.name || "bro"}! Hace un tiempo que no te vemos por ${barbershop.name}. ✂️\n\nQueremos recordarte que tienes acumulados ${customer.cutsCount} cortes en tu tarjeta de fidelidad virtual. ¡Te faltan pocos para tu premio!\n\nTe esperamos pronto para dejarte nítido. ¡Reserva hoy mismo!`;
+        }
 
         await sendWhatsAppMessage({
           instance: barbershop.evolutionInstance,

@@ -26,6 +26,9 @@ export default async function WhatsAppPage() {
       businessInfo: true,
       requiredCuts: true,
       vertical: true,
+      customTerms: true,
+      loyaltyTiers: true,
+      allowTransfers: true,
     },
   });
 
@@ -33,7 +36,7 @@ export default async function WhatsAppPage() {
     redirect("/login");
   }
 
-  const terms = getTenantTerms(barbershop.vertical);
+  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
 
   // PREMIUM: cargar datos de configuración para las tabs
   if (isPremium) {
@@ -61,7 +64,7 @@ export default async function WhatsAppPage() {
         <h2 className="font-display text-5xl font-light text-[#f3ece1]">Configuración</h2>
       </header>
 
-      <WhatsAppContent vertical={barbershop.vertical} />
+      <WhatsAppContent vertical={barbershop.vertical} customTerms={barbershop.customTerms} />
     </div>
   );
 }

@@ -14,6 +14,9 @@ interface ConfigTabsProps {
     businessInfo: string | null;
     requiredCuts: number;
     vertical?: string | null;
+    customTerms?: string | null;
+    loyaltyTiers?: string | null;
+    allowTransfers?: boolean;
   };
 }
 
@@ -26,7 +29,7 @@ type TabId = (typeof TABS)[number]["id"];
 
 export default function ConfigTabs({ configData }: ConfigTabsProps) {
   const [activeTab, setActiveTab] = useState<TabId>("whatsapp");
-  const terms = getTenantTerms(configData.vertical);
+  const terms = getTenantTerms(configData.vertical, configData.customTerms);
 
   return (
     <div className="space-y-6 min-w-0 overflow-x-hidden">
@@ -60,7 +63,12 @@ export default function ConfigTabs({ configData }: ConfigTabsProps) {
 
       {/* Tab content */}
       <div>
-        {activeTab === "whatsapp" && <WhatsAppContent vertical={configData.vertical} />}
+        {activeTab === "whatsapp" && (
+          <WhatsAppContent
+            vertical={configData.vertical}
+            customTerms={configData.customTerms}
+          />
+        )}
         {activeTab === "ajustes" && (
           <div className="max-w-2xl">
             <ConfigForm initialData={configData} isPremium={true} />

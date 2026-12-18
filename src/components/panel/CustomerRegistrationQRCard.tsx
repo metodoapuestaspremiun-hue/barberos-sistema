@@ -8,12 +8,14 @@ interface CustomerRegistrationQRCardProps {
   barbershopId: string;
   barbershopName: string;
   vertical?: string | null;
+  customTerms?: string | null;
 }
 
 export default function CustomerRegistrationQRCard({
   barbershopId,
   barbershopName,
   vertical,
+  customTerms,
 }: CustomerRegistrationQRCardProps) {
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
@@ -29,7 +31,7 @@ export default function CustomerRegistrationQRCard({
     registrationUrl
   )}`;
 
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
   const accentColor = terms.accentColor;
 
   const handleCopyLink = async () => {

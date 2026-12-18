@@ -16,11 +16,67 @@ export interface TenantTerms {
   accentBgClass: string;
 }
 
-export function getTenantTerms(vertical?: string | null): TenantTerms {
+export type TenantTermsOverrides = Partial<
+  Pick<
+    TenantTerms,
+    | "rewardUnitSingular"
+    | "rewardUnitPlural"
+    | "actionButtonText"
+    | "staffTitle"
+    | "staffSingular"
+    | "businessTypeName"
+    | "businessTypePlural"
+    | "brandName"
+  >
+>;
+
+const OVERRIDABLE_TERM_KEYS: Array<keyof TenantTermsOverrides> = [
+  "rewardUnitSingular",
+  "rewardUnitPlural",
+  "actionButtonText",
+  "staffTitle",
+  "staffSingular",
+  "businessTypeName",
+  "businessTypePlural",
+  "brandName",
+];
+
+export function parseCustomTerms(
+  raw?: string | TenantTermsOverrides | null
+): TenantTermsOverrides {
+  if (!raw) return {};
+
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+
+  const source = parsed as Record<string, unknown>;
+  const overrides: TenantTermsOverrides = {};
+  for (const key of OVERRIDABLE_TERM_KEYS) {
+    const value = source[key];
+    if (typeof value === "string" && value.trim()) {
+      overrides[key] = value.trim();
+    }
+  }
+  return overrides;
+}
+
+export function getTenantTerms(
+  vertical?: string | null,
+  customTerms?: string | TenantTermsOverrides | null
+): TenantTerms {
   const v = (vertical || "BARBERIA").toUpperCase() as BusinessVertical;
+  let base: TenantTerms;
 
   if (v === "ESTILISTA") {
-    return {
+    base = {
       brandName: "EstilistaOS",
       businessTypeName: "Estudio de Belleza",
       businessTypePlural: "Estudios de Belleza",
@@ -35,10 +91,8 @@ export function getTenantTerms(vertical?: string | null): TenantTerms {
       accentBorderClass: "border-[#FE889F]",
       accentBgClass: "bg-[#FE889F]",
     };
-  }
-
-  if (v === "GABINETE" || v === "SALON") {
-    return {
+  } else if (v === "GABINETE" || v === "SALON") {
+    base = {
       brandName: "GabineteOS",
       businessTypeName: "Gabinete de Belleza",
       businessTypePlural: "Gabinetes",
@@ -53,10 +107,8 @@ export function getTenantTerms(vertical?: string | null): TenantTerms {
       accentBorderClass: "border-[#FE889F]",
       accentBgClass: "bg-[#FE889F]",
     };
-  }
-
-  if (v === "NEGOCIO") {
-    return {
+  } else if (v === "NEGOCIO") {
+    base = {
       brandName: "NegocioOS",
       businessTypeName: "Negocio / Comercio",
       businessTypePlural: "Negocios",
@@ -71,22 +123,30 @@ export function getTenantTerms(vertical?: string | null): TenantTerms {
       accentBorderClass: "border-[#38bdf8]",
       accentBgClass: "bg-[#38bdf8]",
     };
+  } else {
+    // Default: BARBERIA
+    base = {
+      brandName: "BarberOS",
+      businessTypeName: "Barbería",
+      businessTypePlural: "Barberías",
+      staffTitle: "Barberos",
+      staffSingular: "Barbero",
+      rewardUnitSingular: "corte",
+      rewardUnitPlural: "cortes",
+      actionButtonText: "REGISTRAR CORTE",
+      heroImage: "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?w=1600&q=80",
+      accentColor: "#d97644",
+      accentColorClass: "text-[#d97644]",
+      accentBorderClass: "border-[#d97644]",
+      accentBgClass: "bg-[#d97644]",
+    };
   }
 
-  // Default: BARBERIA
-  return {
-    brandName: "BarberOS",
-    businessTypeName: "Barbería",
-    businessTypePlural: "Barberías",
-    staffTitle: "Barberos",
-    staffSingular: "Barbero",
-    rewardUnitSingular: "corte",
-    rewardUnitPlural: "cortes",
-    actionButtonText: "REGISTRAR CORTE",
-    heroImage: "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?w=1600&q=80",
-    accentColor: "#d97644",
-    accentColorClass: "text-[#d97644]",
-    accentBorderClass: "border-[#d97644]",
-    accentBgClass: "bg-[#d97644]",
-  };
+  const overrides = parseCustomTerms(customTerms);
+  return { ...base, ...overrides };
+}
+
+export function capitalizeFirst(text: string): string {
+  if (!text) return text;
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
