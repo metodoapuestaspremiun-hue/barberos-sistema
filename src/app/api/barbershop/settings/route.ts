@@ -15,6 +15,17 @@ const settingsSchema = z.object({
       rewardUnitSingular: z.string().min(1).max(40).optional(),
       rewardUnitPlural: z.string().min(1).max(40).optional(),
       actionButtonText: z.string().min(1).max(60).optional(),
+      brandName: z.string().min(1).max(60).optional(),
+      businessTypeName: z.string().min(1).max(60).optional(),
+      businessTypePlural: z.string().min(1).max(60).optional(),
+      staffTitle: z.string().min(1).max(60).optional(),
+      staffSingular: z.string().min(1).max(60).optional(),
+      accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color inválido").optional(),
+      heroImage: z.string().max(600).optional(),
+      dashboardImageReputacion: z.string().max(600).optional(),
+      dashboardImageClientes: z.string().max(600).optional(),
+      dashboardImageRetencion: z.string().max(600).optional(),
+      dashboardImageRecupera: z.string().max(600).optional(),
     })
     .nullable()
     .optional(),

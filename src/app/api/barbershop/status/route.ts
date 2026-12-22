@@ -12,11 +12,17 @@ export async function GET(request: NextRequest) {
 
     const barbershop = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { evolutionInstance: true, connectionStatus: true, whatsappConnected: true, vertical: true },
+      select: {
+        evolutionInstance: true,
+        connectionStatus: true,
+        whatsappConnected: true,
+        vertical: true,
+        customTerms: true,
+      },
     });
 
     if (!barbershop) {
-      return NextResponse.json({ error: "Barbería no encontrada" }, { status: 404 });
+      return NextResponse.json({ error: "Negocio no encontrado" }, { status: 404 });
     }
 
     // Consultar el estado real y el número conectado directo de Evolution API
@@ -53,6 +59,7 @@ export async function GET(request: NextRequest) {
       whatsappConnected: newConnectedPhone || barbershop.whatsappConnected,
       barbershopId: barbershopId,
       vertical: barbershop.vertical,
+      customTerms: barbershop.customTerms,
     });
   } catch (error) {
     console.error("[GET /api/barbershop/status] Error:", error);

@@ -9,14 +9,16 @@ export default function PanelNav({
   logoutAction,
   isPremium = false,
   vertical,
+  customTerms,
 }: {
   logoutAction: () => Promise<void>;
   isPremium?: boolean;
   vertical?: string | null;
+  customTerms?: string | null;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
 
   const navLinks = [
     { href: "/panel", label: "Dashboard", exact: true },
@@ -114,8 +116,9 @@ export default function PanelNav({
                 <li key={href}>
                   <Link
                     href={href}
+                    style={isActive ? { color: terms.accentColor } : undefined}
                     className={`font-display text-3xl font-light tracking-widest transition-colors ${
-                      isActive ? "text-[#d97644]" : "text-[#f3ece1]"
+                      isActive ? "font-medium" : "text-[#f3ece1]"
                     }`}
                     onClick={() => setMenuOpen(false)}
                   >

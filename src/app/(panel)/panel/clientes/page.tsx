@@ -184,11 +184,13 @@ export default async function ClientesPage({
 
   const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
-  const accentOv = isGabinete ? terms.accentColor : undefined;
+  const accentOv = isGabinete || terms.hasCustomAccent ? terms.accentColor : undefined;
 
-  const heroImage = isGabinete
-    ? "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=1600&q=80"
-    : "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=1600&q=80";
+  const heroImage =
+    terms.dashboardImageClientes ||
+    (isGabinete
+      ? "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=1600&q=80"
+      : "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=1600&q=80");
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-32">

@@ -15,7 +15,13 @@ interface AIRecommendation {
   targetWhatsapp?: string;
 }
 
-export default function DirectorWidget() {
+export default function DirectorWidget({
+  brandName = "BarberOS",
+  accentColor = "#d97644",
+}: {
+  brandName?: string;
+  accentColor?: string;
+}) {
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(false);
   const [isGenerativeLLM, setIsGenerativeLLM] = useState(false);
@@ -62,7 +68,10 @@ export default function DirectorWidget() {
   }
 
   return (
-    <div className="bg-[#131110] border border-[#d97644]/30 p-6 space-y-6">
+    <div
+      style={{ borderColor: `${accentColor}4D` }}
+      className="bg-[#131110] border p-6 space-y-6"
+    >
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xl">🤖</span>
@@ -76,8 +85,15 @@ export default function DirectorWidget() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="px-2.5 py-1 bg-[#d97644]/10 border border-[#d97644]/40 text-[#d97644] font-mono text-[9px] uppercase tracking-widest">
-            Director BarberOS
+          <span
+            style={{
+              color: accentColor,
+              borderColor: `${accentColor}66`,
+              backgroundColor: `${accentColor}1A`,
+            }}
+            className="px-2.5 py-1 border font-mono text-[9px] uppercase tracking-widest"
+          >
+            Director {brandName}
           </span>
         </div>
       </div>
@@ -92,8 +108,9 @@ export default function DirectorWidget() {
           return (
             <div
               key={item.id}
+              style={isHigh ? { borderColor: `${accentColor}80` } : undefined}
               className={`p-5 bg-[#0a0807] border flex flex-col justify-between space-y-4 ${
-                isHigh ? "border-[#d97644]/50" : "border-[#2a2520]"
+                isHigh ? "" : "border-[#2a2520]"
               }`}
             >
               <div className="space-y-2">
@@ -126,7 +143,8 @@ export default function DirectorWidget() {
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 bg-[#d97644] text-[#0a0807] hover:bg-[#e08b60] transition-colors py-2.5 px-4 font-mono text-xs uppercase tracking-wider font-medium text-center"
+                  style={{ backgroundColor: accentColor }}
+                  className="inline-flex items-center justify-center gap-2 text-[#0a0807] hover:brightness-110 transition-all py-2.5 px-4 font-mono text-xs uppercase tracking-wider font-medium text-center"
                 >
                   <span>📱 Enviar WhatsApp 1-Clic</span>
                   <span className="text-[10px]">↗</span>

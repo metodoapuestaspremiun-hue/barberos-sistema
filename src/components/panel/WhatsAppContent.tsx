@@ -231,7 +231,7 @@ export default function WhatsAppContent({
         </div>
       </div>
 
-      <StaffManager vertical={vertical} />
+      <StaffManager vertical={vertical} customTerms={customTerms} />
 
       {barbershopId && (
         <PushSubscriptionButton barbershopId={barbershopId} />

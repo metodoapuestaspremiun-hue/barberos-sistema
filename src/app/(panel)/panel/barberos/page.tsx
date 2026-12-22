@@ -20,7 +20,7 @@ export default async function BarberosPage() {
 
   const barbershop = await prisma.barbershop.findUnique({
     where: { id: barbershopId },
-    select: { id: true, evolutionInstance: true, whatsappNumber: true, whatsappConnected: true, currentBoxCode: true, name: true, vertical: true },
+    select: { id: true, evolutionInstance: true, whatsappNumber: true, whatsappConnected: true, currentBoxCode: true, name: true, vertical: true, customTerms: true },
   });
 
   // Sincronización dinámica: Si hay instancia en Evolution, verificar el número actualmente conectado (ownerJid)
@@ -44,7 +44,7 @@ export default async function BarberosPage() {
     }
   }
 
-  const terms = getTenantTerms(barbershop?.vertical);
+  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
   const staff = await prisma.barberStaff.findMany({
     where: { barbershopId },
@@ -123,7 +123,7 @@ export default async function BarberosPage() {
   const unassignedCount = unassignedVisits.length;
 
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
-  const accentOv = isGabinete ? terms.accentColor : undefined;
+  const accentOv = isGabinete || terms.hasCustomAccent ? terms.accentColor : undefined;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-32">
@@ -179,6 +179,7 @@ export default async function BarberosPage() {
         unassignedCount={unassignedCount}
         currentBoxCode={barbershop?.currentBoxCode || ""}
         vertical={barbershop?.vertical}
+        customTerms={barbershop?.customTerms}
       />
     </div>
   );

@@ -96,27 +96,35 @@ export default function DashboardClient({
 
   const heroImages: Record<TabId, { url: string; position: string }> = {
     reputacion: {
-      url: isGabinete
-        ? "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1600&q=80"
-        : "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?w=1600&q=80",
+      url:
+        terms.dashboardImageReputacion ||
+        (isGabinete
+          ? "https://images.unsplash.com/photo-1560066984-138dadb4c035?w=1600&q=80"
+          : "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?w=1600&q=80"),
       position: "center",
     },
     clientes: {
-      url: isGabinete
-        ? "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=1600&q=80"
-        : "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=1600&q=80",
+      url:
+        terms.dashboardImageClientes ||
+        (isGabinete
+          ? "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=1600&q=80"
+          : "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=1600&q=80"),
       position: "center",
     },
     retencion: {
-      url: isGabinete
-        ? "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=1600&q=80"
-        : "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?w=1600&q=80",
+      url:
+        terms.dashboardImageRetencion ||
+        (isGabinete
+          ? "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=1600&q=80"
+          : "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?w=1600&q=80"),
       position: "center 30%",
     },
     recupera: {
-      url: isGabinete
-        ? "https://images.unsplash.com/photo-1516975080664-ed2fc6a32937?w=1600&q=80"
-        : "https://images.unsplash.com/photo-1622286342621-4bd786c2447c?w=1600&q=80",
+      url:
+        terms.dashboardImageRecupera ||
+        (isGabinete
+          ? "https://images.unsplash.com/photo-1516975080664-ed2fc6a32937?w=1600&q=80"
+          : "https://images.unsplash.com/photo-1622286342621-4bd786c2447c?w=1600&q=80"),
       position: "center",
     },
   };
@@ -132,8 +140,8 @@ export default function DashboardClient({
 
   const heroImage = heroImages[activeTab];
 
-  // Override de color para MetricTiles cuando es Gabinete
-  const accentOv = isGabinete ? terms.accentColor : undefined;
+  // Override de color para MetricTiles cuando es Gabinete o tiene color propio
+  const accentOv = isGabinete || terms.hasCustomAccent ? terms.accentColor : undefined;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-32">
@@ -145,7 +153,14 @@ export default function DashboardClient({
         eyebrow="Espejo del Negocio"
         badge={
           isPremium && (
-            <span className="bg-[#d97644]/15 text-[#d97644] border border-[#d97644]/30 px-2 py-0.5 text-[9px] font-mono rounded-full uppercase tracking-[0.2em]">
+            <span
+              style={{
+                color: terms.accentColor,
+                borderColor: `${terms.accentColor}4D`,
+                backgroundColor: `${terms.accentColor}26`,
+              }}
+              className="border px-2 py-0.5 text-[9px] font-mono rounded-full uppercase tracking-[0.2em]"
+            >
               Plan Premium
             </span>
           )
@@ -412,7 +427,7 @@ export default function DashboardClient({
                   const pattern = cust.metrics.avgIntervalDays;
 
                   const msgText = isOverdue
-                    ? `¡Hola ${cust.name || ""}! Te extrañamos en ${barbershopName}. Tu tiempo habitual de ${terms.rewardUnitSingular} es cada ${pattern} días y han pasado ${days} días. ¡Te esperamos para renovar tu estilo!`
+                    ? `¡Hola ${cust.name || ""}! Te extrañamos en ${barbershopName}. Tu tiempo habitual de ${terms.rewardUnitSingular} es cada ${pattern} días y han pasado ${days} días. ¡Te esperamos pronto!`
                     : `¡Hola ${cust.name || ""}! En ${barbershopName} recordamos que ya casi se cumple tu ciclo habitual de ${terms.rewardUnitSingular} (hace ${days} días). ¿Te agendamos un espacio?`;
 
                   return (
@@ -466,7 +481,12 @@ export default function DashboardClient({
       <ApprovalQueue barbershopId={barbershopId} />
 
       {/* DIRECTOR IA — EXCLUSIVO PARA PREMIUM */}
-      {isPremium && <DirectorWidget />}
+      {isPremium && (
+        <DirectorWidget
+          brandName={terms.brandName}
+          accentColor={terms.accentColor}
+        />
+      )}
 
       {/* LIBRO DIARIO */}
       <div className="space-y-4">

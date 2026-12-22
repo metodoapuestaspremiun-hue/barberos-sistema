@@ -37,6 +37,7 @@ interface BarberosViewProps {
   barbershopId: string;
   currentBoxCode: string;
   vertical?: string | null;
+  customTerms?: string | null;
 }
 
 /**
@@ -175,6 +176,7 @@ export default function BarberosView({
   barbershopId,
   currentBoxCode,
   vertical,
+  customTerms,
 }: BarberosViewProps) {
   const [selectedView, setSelectedView] = useState<"general" | string>("general");
   const [visibleReviewsCount, setVisibleReviewsCount] = useState<number>(10);
@@ -183,7 +185,7 @@ export default function BarberosView({
   // reconocer" los escaneos).
   const [liveBoxCode, setLiveBoxCode] = useState<string | null>(null);
   const boxCode = liveBoxCode || currentBoxCode;
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval> | null = null;
@@ -218,7 +220,8 @@ export default function BarberosView({
   // El QR ya no depende del número ni del código: apunta al link fijo /checkin/<barbería>.
   const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
   const isNegocio = (vertical || "").toUpperCase() === "NEGOCIO";
-  const icon = isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
+  const isLubricadora = terms.businessTypeName.toLowerCase().includes("lubricadora");
+  const icon = isLubricadora ? "🔧" : isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
 
   const selectedStaff = selectedView !== "general"
     ? staffStats.find((s) => s.id === selectedView)
@@ -531,7 +534,8 @@ export default function BarberosView({
                 <div className="flex justify-center pt-2">
                   <button
                     onClick={() => setVisibleReviewsCount((prev) => prev + 20)}
-                    className="font-mono text-xs tracking-[0.2em] uppercase text-[#d97644] hover:text-[#f3ece1] border border-[#d97644]/40 hover:border-[#d97644] px-6 py-2 transition-colors"
+                    style={{ color: terms.accentColor, borderColor: `${terms.accentColor}66` }}
+                    className="font-mono text-xs tracking-[0.2em] uppercase hover:text-[#f3ece1] border px-6 py-2 transition-colors"
                   >
                     Ver más (+20)
                   </button>
@@ -584,7 +588,7 @@ export default function BarberosView({
           </p>
           <p className="font-mono text-[10px] text-[#5c554c] tracking-widest">
             Ve a{" "}
-            <a href="/panel/whatsapp" className="text-[#d97644] hover:underline">
+            <a href="/panel/whatsapp" style={{ color: terms.accentColor }} className="hover:underline">
               Configuración
             </a>{" "}
             para agregar a tu equipo de trabajo.

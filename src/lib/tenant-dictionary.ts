@@ -10,10 +10,16 @@ export interface TenantTerms {
   rewardUnitPlural: string;
   actionButtonText: string;
   heroImage: string;
+  dashboardImageReputacion?: string;
+  dashboardImageClientes?: string;
+  dashboardImageRetencion?: string;
+  dashboardImageRecupera?: string;
   accentColor: string;
   accentColorClass: string;
   accentBorderClass: string;
   accentBgClass: string;
+  /** true cuando el negocio tiene un color de acento propio configurado */
+  hasCustomAccent: boolean;
 }
 
 export type TenantTermsOverrides = Partial<
@@ -27,6 +33,12 @@ export type TenantTermsOverrides = Partial<
     | "businessTypeName"
     | "businessTypePlural"
     | "brandName"
+    | "accentColor"
+    | "heroImage"
+    | "dashboardImageReputacion"
+    | "dashboardImageClientes"
+    | "dashboardImageRetencion"
+    | "dashboardImageRecupera"
   >
 >;
 
@@ -39,6 +51,12 @@ const OVERRIDABLE_TERM_KEYS: Array<keyof TenantTermsOverrides> = [
   "businessTypeName",
   "businessTypePlural",
   "brandName",
+  "accentColor",
+  "heroImage",
+  "dashboardImageReputacion",
+  "dashboardImageClientes",
+  "dashboardImageRetencion",
+  "dashboardImageRecupera",
 ];
 
 export function parseCustomTerms(
@@ -73,7 +91,7 @@ export function getTenantTerms(
   customTerms?: string | TenantTermsOverrides | null
 ): TenantTerms {
   const v = (vertical || "BARBERIA").toUpperCase() as BusinessVertical;
-  let base: TenantTerms;
+  let base: Omit<TenantTerms, "hasCustomAccent">;
 
   if (v === "ESTILISTA") {
     base = {
@@ -143,7 +161,11 @@ export function getTenantTerms(
   }
 
   const overrides = parseCustomTerms(customTerms);
-  return { ...base, ...overrides };
+  return {
+    ...base,
+    ...overrides,
+    hasCustomAccent: Boolean(overrides.accentColor),
+  };
 }
 
 export function capitalizeFirst(text: string): string {

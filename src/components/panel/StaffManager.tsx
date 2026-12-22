@@ -10,17 +10,24 @@ interface StaffMember {
   photoUrl?: string | null;
 }
 
-export default function StaffManager({ vertical }: { vertical?: string | null }) {
+export default function StaffManager({
+  vertical,
+  customTerms,
+}: {
+  vertical?: string | null;
+  customTerms?: string | null;
+}) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [newName, setNewName] = useState("");
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const terms = getTenantTerms(vertical);
+  const terms = getTenantTerms(vertical, customTerms);
   const isGabinete = (vertical || "").toUpperCase() === "GABINETE" || (vertical || "").toUpperCase() === "SALON" || (vertical || "").toUpperCase() === "ESTILISTA";
   const isNegocio = (vertical || "").toUpperCase() === "NEGOCIO";
-  const icon = isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
+  const isLubricadora = terms.businessTypeName.toLowerCase().includes("lubricadora");
+  const icon = isLubricadora ? "🔧" : isGabinete ? "💅" : isNegocio ? "🏪" : "💈";
 
   const fetchStaff = async () => {
     try {

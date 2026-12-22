@@ -48,7 +48,7 @@ export default async function QRRegistrationPage({
         <div className="w-full max-w-md">
           <div className="text-center mb-10">
             <h1 className="font-display text-4xl font-light tracking-wide mb-2 text-[#f3ece1]">
-              Regístrate en <span className={`${terms.accentColorClass} font-medium`}>{barbershop.name}</span>
+              Regístrate en <span style={{ color: terms.accentColor }} className="font-medium">{barbershop.name}</span>
             </h1>
             <p className="text-[#a89e90] font-sans font-light">
               Completa tus datos para {welcomeBenefitText} y acceder a tus beneficios.

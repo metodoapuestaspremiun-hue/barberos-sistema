@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
         : (updatedProfile?.cutsCount ?? updatedCustomer.cutsCount);
 
     let message = "";
-    if (parseLoyaltyTiers(barbershop.loyaltyTiers)) {
+    if (parseLoyaltyTiers(barbershop.loyaltyTiers) || barbershop.customTerms) {
       const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
       const tiers = resolveLoyaltyTiers(barbershop);
       message = `${buildCustomLoyaltyVisitMessage({

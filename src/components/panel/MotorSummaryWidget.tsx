@@ -29,9 +29,9 @@ export default async function MotorSummaryWidget({ barbershopId }: MotorSummaryW
   // Obtener la vertical del negocio para aplicar colores según GabineteOS vs BarberOS
   const barbershop = await prisma.barbershop.findUnique({
     where: { id: barbershopId },
-    select: { vertical: true },
+    select: { vertical: true, customTerms: true },
   });
-  const terms = getTenantTerms(barbershop?.vertical);
+  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
   // Premium: leer el snapshot más reciente
   const snapshot = await prisma.motorSnapshot.findFirst({

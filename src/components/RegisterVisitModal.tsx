@@ -150,7 +150,10 @@ export default function RegisterVisitModal({
       >
         <div className="flex items-center justify-between border-b border-[#2a2520] pb-4">
           <div>
-            <p className="font-mono text-[10px] tracking-[0.3em] uppercase text-[#d97644]">
+            <p
+              style={{ color: terms.accentColor }}
+              className="font-mono text-[10px] tracking-[0.3em] uppercase"
+            >
               Módulo de Caja
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-light text-[#f3ece1]">
@@ -168,7 +171,10 @@ export default function RegisterVisitModal({
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* 1. SELECCIÓN DE BARBERO (OBLIGATORIO) */}
           <div>
-            <label className="block font-mono text-xs tracking-[0.2em] uppercase text-[#d97644] mb-2 font-medium">
+            <label
+              style={{ color: terms.accentColor }}
+              className="block font-mono text-xs tracking-[0.2em] uppercase mb-2 font-medium"
+            >
               {terms.staffSingular} / Atendido Por <span className="text-red-400">*</span>
             </label>
             {loadingStaff ? (
@@ -204,10 +210,13 @@ export default function RegisterVisitModal({
               <button
                 type="button"
                 onClick={handleSetCF}
-                className={`px-3 py-1.5 font-mono text-[10px] tracking-wider uppercase border transition-colors ${
+                style={
                   isCF
-                    ? "bg-[#d97644] text-[#0a0807] border-[#d97644] font-bold"
-                    : "bg-[#131110] text-[#d97644] border-[#d97644]/40 hover:bg-[#d97644]/10"
+                    ? { backgroundColor: terms.accentColor, borderColor: terms.accentColor, color: "#0a0807" }
+                    : { color: terms.accentColor, borderColor: `${terms.accentColor}66` }
+                }
+                className={`px-3 py-1.5 font-mono text-[10px] tracking-wider uppercase border transition-colors ${
+                  isCF ? "font-bold" : "bg-[#131110] hover:brightness-125"
                 }`}
               >
                 {isCF ? "✓ Consumidor Final (CF)" : "🛒 Marcar Consumidor Final (CF)"}
@@ -284,7 +293,8 @@ export default function RegisterVisitModal({
             <button
               type="submit"
               disabled={status === "loading"}
-              className="font-mono text-xs tracking-[0.2em] uppercase text-[#0a0807] bg-[#d97644] px-6 py-3 hover:bg-[#e8854f] transition-colors disabled:opacity-50"
+              style={{ backgroundColor: terms.accentColor }}
+              className="font-mono text-xs tracking-[0.2em] uppercase text-[#0a0807] px-6 py-3 hover:brightness-110 transition-all disabled:opacity-50"
             >
               {status === "loading" ? "Registrando..." : `Registrar ${unitSingularCap}`}
             </button>

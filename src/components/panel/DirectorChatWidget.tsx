@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { getTenantTerms, type TenantTerms } from "@/lib/tenant-dictionary";
 
 interface Message {
   id: string;
@@ -9,19 +9,17 @@ interface Message {
   content: string;
 }
 
+function buildWelcomeMessage(terms: TenantTerms): string {
+  return `Hola. Soy el Director de ${terms.brandName}, el asesor de tu ${terms.businessTypeName.toLowerCase()}.
+
+He revisado la información calculada por el Motor de Conocimiento. ¿En qué aspecto de tu negocio quieres enfocarte hoy? Puedes hacerme cualquier pregunta sobre tus clientes, equipo u horarios.`;
+}
+
 export default function DirectorChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [vertical, setVertical] = useState<string | null>(null);
-  const terms = getTenantTerms(vertical);
-  
-  useEffect(() => {
-    fetch("/api/barbershop/status")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.vertical) setVertical(data.vertical);
-      })
-      .catch(() => {});
-  }, []);
+  const [customTerms, setCustomTerms] = useState<string | null>(null);
+  const terms = getTenantTerms(vertical, customTerms);
 
   const suggestions = [
     "¿A quién estoy a punto de perder esta semana?",
@@ -34,12 +32,30 @@ export default function DirectorChatWidget() {
     {
       id: "welcome",
       role: "assistant",
-      content: `Hola. Soy el Director de ${terms.brandName}, el asesor de tu ${terms.businessTypeName.toLowerCase()}.
-
-He revisado la información calculada por el Motor de Conocimiento. ¿En qué aspecto de tu negocio quieres enfocarte hoy? Puedes hacerme cualquier pregunta sobre tus clientes, equipo u horarios.`,
+      content: buildWelcomeMessage(terms),
     },
   ]);
   const [input, setInput] = useState("");
+
+  useEffect(() => {
+    fetch("/api/barbershop/status")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.vertical) {
+          setVertical(data.vertical);
+          setCustomTerms(data.customTerms ?? null);
+          const nextTerms = getTenantTerms(data.vertical, data.customTerms ?? null);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === "welcome"
+                ? { ...m, content: buildWelcomeMessage(nextTerms) }
+                : m
+            )
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 

@@ -19,7 +19,7 @@ export default async function DashboardPage() {
   if (!barbershop) {
     return (
       <div className="p-6 text-center">
-        <h2 className="text-2xl text-[#d97644]">Error: Barbería no encontrada</h2>
+        <h2 className="text-2xl text-[#d97644]">Error: Negocio no encontrado</h2>
       </div>
     );
   }

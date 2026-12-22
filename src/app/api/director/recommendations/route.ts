@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { checkPremiumAccess } from "@/lib/plan-guard";
 import { generateDirectorRecommendations, MotorSnapshotData } from "@/lib/director-ai";
 import { calculateScheduleGaps } from "@/lib/motor";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 /**
  * GET /api/director/recommendations
@@ -65,8 +66,15 @@ export async function GET(request: NextRequest) {
     // Calcular huecos horarios en tiempo real
     const barbershopConfig = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { visitDurationMin: true, staff: { select: { id: true } } },
+      select: {
+        name: true,
+        vertical: true,
+        customTerms: true,
+        visitDurationMin: true,
+        staff: { select: { id: true } },
+      },
     });
+    const terms = getTenantTerms(barbershopConfig?.vertical, barbershopConfig?.customTerms);
 
     let scheduleGaps: ReturnType<typeof calculateScheduleGaps> = [];
     if (barbershopConfig?.visitDurationMin) {
@@ -114,7 +122,10 @@ export async function GET(request: NextRequest) {
       scheduleGaps,
     };
 
-    const directorResult = await generateDirectorRecommendations(snapshotData);
+    const directorResult = await generateDirectorRecommendations(snapshotData, {
+      terms,
+      businessName: barbershopConfig?.name,
+    });
 
     return NextResponse.json({
       available: true,

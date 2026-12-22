@@ -53,6 +53,8 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
       initialCustomTerms.rewardUnitSingular || initialBaseTerms.rewardUnitSingular,
     rewardUnitPlural:
       initialCustomTerms.rewardUnitPlural || initialBaseTerms.rewardUnitPlural,
+    accentColor:
+      initialCustomTerms.accentColor || initialBaseTerms.accentColor,
     allowTransfers: initialData.allowTransfers ?? true,
   });
 
@@ -65,6 +67,8 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
   );
 
   const verticalBaseTerms = getTenantTerms(formData.vertical);
+  const accentChanged =
+    formData.accentColor.toLowerCase() !== verticalBaseTerms.accentColor.toLowerCase();
   const formOverrides: TenantTermsOverrides = {
     rewardUnitSingular:
       formData.rewardUnitSingular.trim() || verticalBaseTerms.rewardUnitSingular,
@@ -76,6 +80,9 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
     formOverrides.rewardUnitPlural !== verticalBaseTerms.rewardUnitPlural
   ) {
     formOverrides.actionButtonText = `REGISTRAR ${formOverrides.rewardUnitSingular!.toUpperCase()}`;
+  }
+  if (initialCustomTerms.accentColor || accentChanged) {
+    formOverrides.accentColor = formData.accentColor;
   }
   const terms = getTenantTerms(formData.vertical, formOverrides);
   const hasCustomLoyaltyTiers = tiers.length > 0;
@@ -100,11 +107,15 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
         singular !== verticalBaseTerms.rewardUnitSingular ||
         plural !== verticalBaseTerms.rewardUnitPlural;
       let customTermsPayload: TenantTermsOverrides | null = null;
-      if (unitChanged || initialData.customTerms) {
+      if (unitChanged || initialData.customTerms || accentChanged) {
         customTermsPayload = {
+          ...initialCustomTerms,
           rewardUnitSingular: singular,
           rewardUnitPlural: plural,
           actionButtonText: `REGISTRAR ${singular.toUpperCase()}`,
+          ...(initialCustomTerms.accentColor || accentChanged
+            ? { accentColor: formData.accentColor }
+            : {}),
         };
       }
 
@@ -381,7 +392,7 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">
             <label className="text-xs uppercase tracking-widest text-[#a89e90] font-mono">
               Unidad en singular
@@ -409,6 +420,24 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
               placeholder="Ej: servicios"
               className="w-full bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] p-3 focus:outline-none transition-colors font-sans"
             />
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-widest text-[#a89e90] font-mono">
+              Color de acento
+            </label>
+            <div className="flex items-center gap-2 bg-[#0a0807] border border-[#2a2520] p-2">
+              <input
+                type="color"
+                value={formData.accentColor}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, accentColor: e.target.value }))
+                }
+                className="h-9 w-10 bg-transparent border-0 cursor-pointer"
+              />
+              <span className="font-mono text-xs text-[#a89e90] uppercase">
+                {formData.accentColor}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -517,7 +546,8 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
             onChange={(e) =>
               setFormData((prev) => ({ ...prev, allowTransfers: e.target.checked }))
             }
-            className="mt-1 accent-[#d97644]"
+            style={{ accentColor: terms.accentColor }}
+            className="mt-1"
           />
           <span className="text-sm text-[#a89e90] font-sans">
             Permitir transferir {terms.rewardUnitPlural} entre clientes (referidos).

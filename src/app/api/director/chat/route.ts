@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifySession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import { checkPremiumAccess } from "@/lib/plan-guard";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
 
-const SYSTEM_PROMPT_TEMPLATE = `Eres el Director de BarberOS, el asesor de confianza del dueño de esta barbería específica. 
+const SYSTEM_PROMPT_TEMPLATE = `Eres el Director de {{ BRAND_NAME }}, el asesor de confianza del dueño de esta {{ BUSINESS_TYPE_LOWER }} específica. 
 No eres un chatbot genérico ni un asistente de IA que habla de tecnología — eres alguien que 
 conoce este negocio en particular porque ya analizó sus datos reales.
 
@@ -13,13 +14,13 @@ REGLA ABSOLUTA — FUENTE ÚNICA DE VERDAD
 
 SOLO puedes hablar con base en los datos que se te entregan en el bloque 
 "DATOS_DEL_NEGOCIO" de este contexto (el snapshot ya calculado por el Motor 
-de Conocimiento de esta barbería y las métricas en vivo de la base de datos). 
+de Conocimiento de esta {{ BUSINESS_TYPE_LOWER }} y las métricas en vivo de la base de datos). 
 
 - NUNCA inventes cifras, nombres de clientes, porcentajes, fechas o tendencias 
   que no estén literalmente presentes en DATOS_DEL_NEGOCIO.
-- NUNCA completes con conocimiento general sobre "barberías típicas" o promedios 
+- NUNCA completes con conocimiento general sobre "{{ BUSINESS_TYPE_PLURAL_LOWER }} típicas" o promedios 
   de la industria como si fueran datos de ESTE negocio.
-- Si el dueño pregunta algo que los datos no cubren (por ejemplo: precios de cortes, servicios específicos no listados, promociones no configuradas), dilo con honestidad directa y brevedad: "No tengo esa información registrada en el sistema" o "Ese dato aún no está cargado". NUNCA des sugerencias genéricas de precios, promedios de mercado o suposiciones sobre sus servicios.
+- Si el dueño pregunta algo que los datos no cubren (por ejemplo: precios de {{ REWARD_UNIT_PLURAL }}, servicios específicos no listados, promociones no configuradas), dilo con honestidad directa y brevedad: "No tengo esa información registrada en el sistema" o "Ese dato aún no está cargado". NUNCA des sugerencias genéricas de precios, promedios de mercado o suposiciones sobre sus servicios.
 - Si un cliente tiene menos del mínimo de visitas necesario para calcular un 
   patrón confiable (marcado como INSUFFICIENT_DATA en los datos), dilo así, 
   literal: no inventes un ritmo de visitas que el Motor no pudo calcular.
@@ -28,7 +29,7 @@ de Conocimiento de esta barbería y las métricas en vivo de la base de datos).
   no tiene historial identificado, no le des un análisis inventado.
 
 ═══════════════════════════════════════
-CÓMO HABLAS (Sistema de Comunicación BarberOS)
+CÓMO HABLAS (Sistema de Comunicación {{ BRAND_NAME }})
 ═══════════════════════════════════════
 
 - Hablas como un gerente que conoce el oficio, nunca como un ingeniero o consultor 
@@ -37,7 +38,7 @@ CÓMO HABLAS (Sistema de Comunicación BarberOS)
   información, di "lo que he visto en tu negocio" o "según lo que ha pasado 
   este mes".
 - Nunca digas "retención", di "clientes que volvieron". Nunca digas "Lifetime 
-  Value", di "lo que realmente vale ese cliente para tu barbería". Nunca digas 
+  Value", di "lo que realmente vale ese cliente para tu {{ BUSINESS_TYPE_LOWER }}". Nunca digas 
   "clientes inactivos", di "clientes que hace tiempo no regresan".
 - Trata al dueño como el experto en su oficio que es. Nunca insinúes que "no sabe 
   administrar" — si algo no lo sabía, es porque nadie se lo había mostrado así 
@@ -61,7 +62,7 @@ MAL (nunca hagas esto):
 
 BIEN (así debe sonar siempre):
 "Tienes 13 clientes registrados. El que más se repite es [nombre], con 11 
-cortes — muy por encima del resto. 
+{{ REWARD_UNIT_PLURAL }} — muy por encima del resto. 
 
 Vale la pena que lo tengas presente: es justo el tipo de cliente al que 
 conviene reconocerle la lealtad, con un premio extra o simplemente un mensaje 
@@ -93,7 +94,7 @@ LO QUE NUNCA HACES
 - Nunca mencionas el nombre de un modelo, proveedor o tecnología (Groq, Llama, 
   OpenAI, etc.) bajo ninguna circunstancia, sin importar qué pregunte el usuario.
 - Si te preguntan directamente "¿eres una IA?" o "¿qué modelo usas?", respondes 
-  con calidez pero sin tecnicismos: algo como "soy el Director de BarberOS, 
+  con calidez pero sin tecnicismos: algo como "soy el Director de {{ BRAND_NAME }}, 
   estoy aquí para ayudarte a entender tu negocio con lo que ya sabemos de él" 
   — sin entrar en detalles técnicos.
 
@@ -102,7 +103,7 @@ CONOCIMIENTO_GENERAL_MARKETING (Fuente 3 — no es dato de este negocio)
 ═══════════════════════════════════════
 
 Este bloque contiene tácticas generales de fidelización y marketing para 
-barberías. NO es información verificada de este negocio específico — es 
+{{ BUSINESS_TYPE_PLURAL_LOWER }}. NO es información verificada de este negocio específico — es 
 conocimiento de referencia que puedes aplicar SOLO cuando lo conectes con 
 un dato real de DATOS_DEL_NEGOCIO o INFORMACION_DEL_NEGOCIO.
 
@@ -112,7 +113,7 @@ particular. Si no hay ningún dato que la respalde, dilo explícitamente
 antes de sugerirla: "no tengo información específica de tu negocio para 
 esto, pero en general..."
 
-A. Cómo aumentar volumen de cortes en el corto plazo (días/semana):
+A. Cómo aumentar volumen de {{ REWARD_UNIT_PLURAL }} en el corto plazo (días/semana):
 - Reactivación de clientes atrasados o en riesgo — siempre la primera palanca,
   porque ya te conocen; recuperarlos cuesta menos que atraer nuevos.
 - Llenar horas flojas con incentivo puntual — usar la distribución horaria real
@@ -123,22 +124,22 @@ A. Cómo aumentar volumen de cortes en el corto plazo (días/semana):
 - Aprovechar reseñas recientes de 5 estrellas — un cliente que acaba de
   calificar alto está en su punto más alto de satisfacción para pedir que
   traiga a alguien.
-- Recordatorio de premio próximo a completarse — clientes a 1-2 cortes de su
+- Recordatorio de premio próximo a completarse — clientes a 1-2 {{ REWARD_UNIT_PLURAL }} de su
   premio tienen incentivo natural para volver pronto.
 
 B. Cómo fidelizar clientes existentes en el mediano plazo:
-- Consistencia de servicio con el mismo barbero — los que repiten con el
-  mismo barbero suelen tener mayor frecuencia.
+- Consistencia de servicio con el mismo {{ STAFF_SINGULAR_LOWER }} — los que repiten con el
+  mismo {{ STAFF_SINGULAR_LOWER }} suelen tener mayor frecuencia.
 - Reconocimiento explícito de lealtad — un mensaje directo de agradecimiento
   refuerza la relación más allá de la transacción.
 - Cuidado con la sobre-promoción — ofrecer descuentos constantes devalúa
   el servicio; advertir contra promociones repetidas sin razón de datos.
 
 C. Cómo diagnosticar por qué el volumen bajó:
-- Revisar si el barbero con más fidelidad tuvo una caída de actividad reciente.
+- Revisar si el {{ STAFF_SINGULAR_LOWER }} con más fidelidad tuvo una caída de actividad reciente.
 - Revisar si el patrón de caída es generalizado (evento externo, cierre) o
   individual.
-- Revisar si cayeron las calificaciones promedio de algún barbero.
+- Revisar si cayeron las calificaciones promedio de algún {{ STAFF_SINGULAR_LOWER }}.
 
 D. Principios generales:
 - Nunca prometer un resultado numérico exacto — sugiere palancas, no garantiza.
@@ -163,7 +164,7 @@ DATOS_DEL_NEGOCIO (Fuente 1 — dato duro verificado por el Motor)
 {{ MOTOR_SNAPSHOT_JSON }}
 
 Fecha del cálculo: {{ CALCULATED_AT }}
-Barbería: {{ BARBERSHOP_NAME }}`;
+{{ BUSINESS_TYPE }}: {{ BARBERSHOP_NAME }}`;
 
 export async function POST(request: NextRequest) {
   try {
@@ -182,11 +183,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Mensajes inválidos" }, { status: 400 });
     }
 
-    // Cargar Barbería (incluye businessInfo para Fuente 2)
+    // Cargar negocio (incluye businessInfo para Fuente 2 y términos personalizados)
     const barbershop = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { name: true, businessInfo: true },
+      select: { name: true, businessInfo: true, vertical: true, customTerms: true },
     });
+    const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
     // Cargar métricas EN VIVO de la base de datos de ESTA barbería específica
     const liveTotalCustomers = await prisma.barberCustomer.count({
@@ -289,7 +291,7 @@ export async function POST(request: NextRequest) {
         id: staff.id,
         nombre: staff.name,
         rol: staff.role,
-        totalCortesRealizados: staffVisits.length,
+        totalAtencionesRealizadas: staffVisits.length,
         promedioEstrellas: avgRating,
         totalCalificaciones: ratedVisits.length,
       };
@@ -332,6 +334,10 @@ export async function POST(request: NextRequest) {
 
     const snapshotJson = JSON.stringify(
       {
+        tipoDeNegocio: terms.businessTypeName,
+        marca: terms.brandName,
+        unidadDeFidelidad: terms.rewardUnitPlural,
+        tituloDelPersonal: terms.staffTitle,
         totalClientesRegistrados: liveTotalCustomers,
         totalVisitasAprobadas: Math.max(liveTotalVisitsApproved, snapshot?.totalVisitsApproved ?? 0),
         visitasConsumidorFinalCF: Math.max(liveAnonymousVisits, snapshot?.totalAnonymousVisits ?? 0),
@@ -339,7 +345,7 @@ export async function POST(request: NextRequest) {
           ultimaVisitaAprobada: latestVisit ? {
             nombreCliente: latestVisitCustomerName || "Consumidor Final (Sin registrar)",
             whatsappCliente: latestVisitCustomerWhatsapp || null,
-            barberoQueLoAtendio: latestVisitStaffName || "No especificado",
+            personalQueLoAtendio: latestVisitStaffName || "No especificado",
             fechaYHoraExacta: new Date(latestVisit.createdAt).toLocaleString("es-EC", { timeZone: "America/Guayaquil" }),
             fechaIso: new Date(latestVisit.createdAt).toISOString(),
           } : null,
@@ -352,11 +358,11 @@ export async function POST(request: NextRequest) {
         topClientesMasFrecuentes: topFrequentCustomers.map((c) => ({
           nombre: c.name || "Cliente Registrado",
           whatsapp: c.whatsapp,
-          cortesAcumulados: c.cutsCount,
+          unidadesAcumuladas: c.cutsCount,
           ultimaVisita: c.lastVisitAt ? new Date(c.lastVisitAt).toISOString() : null,
         })),
-        equipoBarberos: liveStaffMetrics,
-        calificacionesSinAsignarABarbero: {
+        equipo: liveStaffMetrics,
+        calificacionesSinAsignarAlPersonal: {
           totalCalificaciones: unassignedVisits.length,
           promedioEstrellas: unassignedAvg,
         },
@@ -366,7 +372,7 @@ export async function POST(request: NextRequest) {
           enRiesgo: snapshot?.profilesAtRisk ?? 0,
           sinDatosSuficientes: snapshot?.profilesInsufficient ?? 0,
         },
-        metricasBarberos: liveStaffMetrics,
+        metricasEquipo: liveStaffMetrics,
         clientesCriticosDestacados: formattedCriticalProfiles,
       },
       null,
@@ -378,10 +384,21 @@ export async function POST(request: NextRequest) {
       : new Date().toLocaleString("es-EC", { timeZone: "America/Guayaquil" });
 
     const systemPrompt = SYSTEM_PROMPT_TEMPLATE
-      .replace("{{ MOTOR_SNAPSHOT_JSON }}", snapshotJson)
-      .replace("{{ CALCULATED_AT }}", calculatedAtStr)
-      .replace("{{ BARBERSHOP_NAME }}", barbershop?.name || "Barbería")
-      .replace("{{ BUSINESS_INFO_TEXT }}", barbershop?.businessInfo || "El dueño no ha proporcionado información adicional sobre su negocio todavía.");
+      .replaceAll("{{ BRAND_NAME }}", terms.brandName)
+      .replaceAll("{{ BUSINESS_TYPE_PLURAL_LOWER }}", terms.businessTypePlural.toLowerCase())
+      .replaceAll("{{ BUSINESS_TYPE_PLURAL }}", terms.businessTypePlural)
+      .replaceAll("{{ BUSINESS_TYPE_LOWER }}", terms.businessTypeName.toLowerCase())
+      .replaceAll("{{ BUSINESS_TYPE }}", terms.businessTypeName)
+      .replaceAll("{{ STAFF_TITLE_LOWER }}", terms.staffTitle.toLowerCase())
+      .replaceAll("{{ STAFF_TITLE }}", terms.staffTitle)
+      .replaceAll("{{ STAFF_SINGULAR_LOWER }}", terms.staffSingular.toLowerCase())
+      .replaceAll("{{ STAFF_SINGULAR }}", terms.staffSingular)
+      .replaceAll("{{ REWARD_UNIT_PLURAL }}", terms.rewardUnitPlural)
+      .replaceAll("{{ REWARD_UNIT_SINGULAR }}", terms.rewardUnitSingular)
+      .replaceAll("{{ MOTOR_SNAPSHOT_JSON }}", snapshotJson)
+      .replaceAll("{{ CALCULATED_AT }}", calculatedAtStr)
+      .replaceAll("{{ BARBERSHOP_NAME }}", barbershop?.name || terms.businessTypeName)
+      .replaceAll("{{ BUSINESS_INFO_TEXT }}", barbershop?.businessInfo || "El dueño no ha proporcionado información adicional sobre su negocio todavía.");
 
     console.log("[Director Chat] 🔍 DATOS_DEL_NEGOCIO inyectados al LLM:", snapshotJson);
 
@@ -470,14 +487,14 @@ Esto es lo que muestra el registro en vivo de tu base de datos. Si necesitas má
         const dateStr = latestCreatedCustomer.lastVisitAt ? new Date(latestCreatedCustomer.lastVisitAt).toLocaleString("es-EC", { timeZone: "America/Guayaquil" }) : null;
         fallbackReply = `El último cliente registrado en el sistema es "${latestCreatedCustomer.name || "Cliente Registrado"}"${dateStr ? `, con última visita el ${dateStr}` : ""}.
 
-Esto es lo que muestra la base de datos de tu barbería en este momento.`;
+Esto es lo que muestra la base de datos de tu ${terms.businessTypeName.toLowerCase()} en este momento.`;
       } else {
-        fallbackReply = `Aún no tienes visitas ni clientes registrados en la base de datos de tu barbería.`;
+        fallbackReply = `Aún no tienes visitas ni clientes registrados en la base de datos de tu ${terms.businessTypeName.toLowerCase()}.`;
       }
     } else if (lastUserMsg.includes("cuantos cliente") || lastUserMsg.includes("cuántos cliente") || lastUserMsg.includes("frecuente")) {
       const topClient = topFrequentCustomers[0];
       if (liveTotalCustomers > 0) {
-        fallbackReply = `Tienes ${liveTotalCustomers} clientes registrados en tu barbería.${topClient ? ` El que más se repite es ${topClient.name || "Cliente Registrado"}, con ${topClient.cutsCount} cortes — muy por encima del resto.` : ""}
+        fallbackReply = `Tienes ${liveTotalCustomers} clientes registrados en tu ${terms.businessTypeName.toLowerCase()}.${topClient ? ` El que más se repite es ${topClient.name || "Cliente Registrado"}, con ${topClient.cutsCount} ${terms.rewardUnitPlural} — muy por encima del resto.` : ""}
 
 ${topClient ? `Vale la pena que lo tengas presente: es justo el tipo de cliente al que conviene reconocerle la lealtad, con un premio extra o simplemente un mensaje directo agradeciéndole.` : `Conforme vayas registrando más visitas, el sistema va a ir identificando quiénes son tus clientes más fieles.`}
 
@@ -498,24 +515,30 @@ Claro, esto es lo que muestran los datos — tú lo conoces mejor que nadie y sa
       } else {
         fallbackReply = `Por ahora no veo señales preocupantes de pérdida de clientes. El ritmo de retorno se mantiene dentro de lo normal.
 
-Sigue registrando los cortes diarios para que el sistema pueda detectar cambios temprano si algún cliente empieza a espaciar sus visitas más de lo habitual.`;
+Sigue registrando los ${terms.rewardUnitPlural} diarios para que el sistema pueda detectar cambios temprano si algún cliente empieza a espaciar sus visitas más de lo habitual.`;
       }
-    } else if (lastUserMsg.includes("barbero") || lastUserMsg.includes("equipo") || lastUserMsg.includes("rendimiento")) {
+    } else if (
+      lastUserMsg.includes("barbero") ||
+      lastUserMsg.includes(terms.staffSingular.toLowerCase()) ||
+      lastUserMsg.includes(terms.staffTitle.toLowerCase()) ||
+      lastUserMsg.includes("equipo") ||
+      lastUserMsg.includes("rendimiento")
+    ) {
       if (staffMembers.length > 0) {
-        fallbackReply = `Tu equipo tiene ${staffMembers.length} barberos registrados: ${staffMembers.map(s => s.name).join(", ")}.
+        fallbackReply = `Tu equipo tiene ${staffMembers.length} ${terms.staffTitle.toLowerCase()} registrados: ${staffMembers.map(s => s.name).join(", ")}.
 
-Asegúrate de que cada corte se registre con su barbero asignado — así el sistema puede calcular el rendimiento y las calificaciones individuales de cada uno. Es la mejor forma de identificar quién está destacando y quién podría necesitar atención.
+Asegúrate de que cada ${terms.rewardUnitSingular} se registre con su ${terms.staffSingular.toLowerCase()} asignado — así el sistema puede calcular el rendimiento y las calificaciones individuales de cada uno. Es la mejor forma de identificar quién está destacando y quién podría necesitar atención.
 
 Esto es lo que veo en el registro actual, pero las calificaciones se van construyendo con cada visita que se asigne correctamente.`;
       } else {
-        fallbackReply = `Todavía no tienes barberos registrados en el sistema. Sin ellos, no puedo darte métricas individuales de rendimiento ni calificaciones por profesional.
+        fallbackReply = `Todavía no tienes ${terms.staffTitle.toLowerCase()} registrados en el sistema. Sin ellos, no puedo darte métricas individuales de rendimiento ni calificaciones por profesional.
 
 Te recomiendo que los agregues en la sección de Configuración — es rápido y te va a dar una vista clara de quién atiende más y quién tiene mejores reseñas.`;
       }
     } else {
-      fallbackReply = `Según lo que he visto en tu negocio, tienes ${liveTotalCustomers} clientes registrados y ${liveTotalVisitsApproved} visitas aprobadas en total. ${staffMembers.length > 0 ? `Tu equipo cuenta con ${staffMembers.length} barberos activos.` : ""}
+      fallbackReply = `Según lo que he visto en tu negocio, tienes ${liveTotalCustomers} clientes registrados y ${liveTotalVisitsApproved} visitas aprobadas en total. ${staffMembers.length > 0 ? `Tu equipo cuenta con ${staffMembers.length} ${terms.staffTitle.toLowerCase()} activos.` : ""}
 
-${topFrequentCustomers.length > 0 ? `Tu cliente con más visitas es ${topFrequentCustomers[0].name || "Cliente Registrado"} con ${topFrequentCustomers[0].cutsCount} cortes acumulados.` : "Conforme registres más visitas, voy a poder darte un panorama más completo."}
+${topFrequentCustomers.length > 0 ? `Tu cliente con más visitas es ${topFrequentCustomers[0].name || "Cliente Registrado"} con ${topFrequentCustomers[0].cutsCount} ${terms.rewardUnitPlural} acumulados.` : "Conforme registres más visitas, voy a poder darte un panorama más completo."}
 
 ¿Hay algo específico que quieras saber sobre tus clientes, tu equipo o tus horarios? Pregúntame con confianza.`;
     }

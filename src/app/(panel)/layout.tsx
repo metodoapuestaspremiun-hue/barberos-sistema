@@ -7,6 +7,7 @@ import PanelNav from "@/components/panel/PanelNav";
 import DirectorChatWidget from "@/components/panel/DirectorChatWidget";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import BarberMusicPlayer from "@/components/panel/music/BarberMusicPlayer";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 async function logout() {
   "use server";
@@ -24,14 +25,15 @@ export default async function PanelLayout({
 
   const barbershop = await prisma.barbershop.findUnique({
     where: { id: session.barbershopId },
-    select: { vertical: true },
+    select: { vertical: true, customTerms: true },
   });
 
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
+  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
   return (
     <AudioPlayerProvider>
-      <div className={`min-h-screen ${isGabinete ? 'bg-[#0d0a0b]' : 'bg-[#0a0807]'} text-[#f3ece1] overflow-x-hidden relative pb-16`}>
+      <div className={`min-h-screen ${isGabinete ? 'bg-[#0d0a0b]' : terms.hasCustomAccent ? 'bg-[#070907]' : 'bg-[#0a0807]'} text-[#f3ece1] overflow-x-hidden relative pb-16`}>
         {isGabinete && (
           <div
             className="pointer-events-none fixed inset-0 z-0 opacity-20"
@@ -40,7 +42,20 @@ export default async function PanelLayout({
             }}
           />
         )}
-        <PanelNav logoutAction={logout} isPremium={isPremium} vertical={barbershop?.vertical} />
+        {!isGabinete && terms.hasCustomAccent && (
+          <div
+            className="pointer-events-none fixed inset-0 z-0 opacity-20"
+            style={{
+              background: `radial-gradient(circle at 50% 8%, ${terms.accentColor}2E 0%, transparent 58%)`,
+            }}
+          />
+        )}
+        <PanelNav
+          logoutAction={logout}
+          isPremium={isPremium}
+          vertical={barbershop?.vertical}
+          customTerms={barbershop?.customTerms}
+        />
 
         {/* Main Content — con padding top para compensar el header fijo */}
         <main className="pt-16 min-h-screen relative z-10">

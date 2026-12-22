@@ -303,7 +303,14 @@ function CustomerDetailModal({
                 </span>
               )}
               {customer.isRecurrent && (
-                <span className="px-2 py-0.5 bg-[#d97644]/10 border border-[#d97644]/40 text-[#d97644] font-mono text-[9px] uppercase tracking-wider">
+                <span
+                  style={{
+                    color: terms.accentColor,
+                    borderColor: `${terms.accentColor}66`,
+                    backgroundColor: `${terms.accentColor}1A`,
+                  }}
+                  className="px-2 py-0.5 border font-mono text-[9px] uppercase tracking-wider"
+                >
                   Recurrente
                 </span>
               )}
@@ -314,7 +321,8 @@ function CustomerDetailModal({
                   href={`https://wa.me/${customer.whatsapp.replace(/\D/g, "")}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono text-xs text-[#d97644] hover:underline"
+                  style={{ color: terms.accentColor }}
+                  className="inline-flex items-center gap-1.5 font-mono text-xs hover:underline"
                 >
                   <span>📱 +{customer.whatsapp}</span>
                   <span className="text-[10px] opacity-70">↗ WhatsApp</span>
@@ -372,6 +380,7 @@ function CustomerDetailModal({
           <LoyaltyBar
             cutsCount={customer.cutsCount}
             requiredCuts={requiredCuts}
+            accentColor={terms.accentColor}
             terms={terms}
             tiers={tiers}
             redemptions={redemptions}
@@ -455,7 +464,10 @@ function CustomerDetailModal({
         {showTransferModal && (
           <div className="p-4 bg-[#1a1715] border-b border-[#3a332c] space-y-3">
             <div className="flex justify-between items-center">
-              <h4 className="font-mono text-xs uppercase tracking-wider text-[#d97644] font-bold flex items-center gap-1.5">
+              <h4
+                style={{ color: terms.accentColor }}
+                className="font-mono text-xs uppercase tracking-wider font-bold flex items-center gap-1.5"
+              >
                 <span>🔄</span> Buscar cliente referidor (a quien se sumará el{" "}
                 {terms.rewardUnitSingular})
               </h4>
@@ -496,9 +508,18 @@ function CustomerDetailModal({
                     <div
                       key={pt.id}
                       onClick={() => setTargetProfileId(pt.id)}
+                      style={
+                        isSelected
+                          ? {
+                              backgroundColor: `${terms.accentColor}33`,
+                              borderColor: terms.accentColor,
+                              color: "#f3ece1",
+                            }
+                          : undefined
+                      }
                       className={`p-2.5 rounded border text-xs font-mono cursor-pointer transition-all flex items-center justify-between ${
                         isSelected
-                          ? "bg-[#d97644]/20 border-[#d97644] text-[#f3ece1]"
+                          ? ""
                           : "bg-[#131110] border-[#2a2520] text-[#a89e90] hover:border-[#3a3530] hover:text-[#f3ece1]"
                       }`}
                     >
@@ -511,7 +532,10 @@ function CustomerDetailModal({
                         </p>
                       </div>
                       <div className="text-right">
-                        <span className="text-[10px] px-2 py-0.5 bg-[#2a2520] rounded text-[#d97644]">
+                        <span
+                          style={{ color: terms.accentColor }}
+                          className="text-[10px] px-2 py-0.5 bg-[#2a2520] rounded"
+                        >
                           {pt.cutsCount} {terms.rewardUnitPlural}
                         </span>
                         {isSelected && <span className="ml-2 text-emerald-400">✓ Seleccionado</span>}
@@ -526,7 +550,8 @@ function CustomerDetailModal({
               <button
                 onClick={handleTransfer}
                 disabled={!targetProfileId || isTransferring}
-                className="bg-[#d97644] hover:bg-[#c86533] text-white font-mono text-xs py-2 px-5 rounded uppercase tracking-wider font-bold transition-colors disabled:opacity-40"
+                style={{ backgroundColor: terms.accentColor }}
+                className="text-[#0a0807] hover:brightness-110 font-mono text-xs py-2 px-5 rounded uppercase tracking-wider font-bold transition-all disabled:opacity-40"
               >
                 {isTransferring ? "Transferiendo..." : "Confirmar Transferencia"}
               </button>
@@ -608,7 +633,7 @@ function CustomerDetailModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 font-mono text-xs">
-                          <span className="text-[#d97644] font-bold">#{customer.history.length - index}</span>
+                          <span style={{ color: terms.accentColor }} className="font-bold">#{customer.history.length - index}</span>
                           <span className="text-[#a89e90]">{dateFormatted}</span>
                         </div>
                         <span
@@ -714,12 +739,17 @@ function CustomerCard({
   return (
     <div
       onClick={onClick}
-      className={`bg-[#131110] border ${canRedeem ? "border-emerald-700/80 shadow-[0_0_15px_rgba(16,185,129,0.15)]" : "border-[#2a2520]"} p-5 hover:border-[#d97644] transition-all cursor-pointer group hover:bg-[#181513] relative rounded-lg`}
+      style={
+        canRedeem
+          ? undefined
+          : { borderColor: `${terms.accentColor}40` }
+      }
+      className={`bg-[#131110] border ${canRedeem ? "border-emerald-700/80 shadow-[0_0_15px_rgba(16,185,129,0.15)]" : ""} p-5 hover:brightness-110 transition-all cursor-pointer group hover:bg-[#181513] relative rounded-lg`}
     >
       {/* Header del cliente */}
       <div className="flex justify-between items-start mb-4">
         <div className="flex-1 min-w-0">
-          <p className="font-display text-lg font-light text-[#f3ece1] truncate group-hover:text-[#d97644] transition-colors">
+          <p className="font-display text-lg font-light text-[#f3ece1] truncate transition-colors">
             {customer.name || "Perfil Sin Nombre"}
           </p>
           <div className="flex flex-col mt-0.5">
@@ -752,7 +782,14 @@ function CustomerCard({
             </span>
           )}
           {customer.isRecurrent && (
-            <span className="px-2 py-0.5 bg-[#d97644]/10 border border-[#d97644]/40 text-[#d97644] font-mono text-[9px] uppercase tracking-wider">
+            <span
+              style={{
+                color: terms.accentColor,
+                borderColor: `${terms.accentColor}66`,
+                backgroundColor: `${terms.accentColor}1A`,
+              }}
+              className="px-2 py-0.5 border font-mono text-[9px] uppercase tracking-wider"
+            >
               Recurrente
             </span>
           )}
@@ -832,6 +869,7 @@ function CustomerCard({
       <LoyaltyBar
         cutsCount={customer.cutsCount}
         requiredCuts={requiredCuts}
+        accentColor={terms.accentColor}
         terms={terms}
         tiers={tiers}
         redemptions={redemptions}
@@ -839,7 +877,7 @@ function CustomerCard({
       />
 
       {/* Indicador de ver historial */}
-      <div className="mt-3 pt-2 border-t border-[#2a2520]/50 flex justify-between items-center font-mono text-[9px] text-[#5c554c] group-hover:text-[#d97644] transition-colors">
+      <div className="mt-3 pt-2 border-t border-[#2a2520]/50 flex justify-between items-center font-mono text-[9px] text-[#5c554c] transition-colors">
         <span>Ver historial / Reclamar {isCustomLoyalty ? "beneficio" : "premio"}</span>
         <span>🔍 Ver detalle →</span>
       </div>

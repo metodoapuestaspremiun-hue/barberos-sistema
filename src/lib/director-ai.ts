@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/prisma";
+import { getTenantTerms, capitalizeFirst, type TenantTerms } from "@/lib/tenant-dictionary";
 
 export interface MotorSnapshotData {
   barbershopId: string;
@@ -56,7 +56,9 @@ export interface DirectorResponse {
   recommendations: AIRecommendation[];
 }
 
-const DEFAULT_DISCLAIMER = "⚠️ Esto es una seal signs detectada en los datos del Motor, no una certeza absoluta. Revisa la situacion y toma la decision final como dueno de la barberia.";
+function getDefaultDisclaimer(terms: TenantTerms): string {
+  return `⚠️ Esto es una señal detectada en los datos del Motor, no una certeza absoluta. Revisa la situación y toma la decisión final como dueño de tu ${terms.businessTypeName.toLowerCase()}.`;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECCION 1 — PLANTILLAS FACTUALES (deterministico, sin IA)
@@ -82,7 +84,7 @@ interface FactualBlock {
   totalCuts?: number;
 }
 
-function buildFactualBlocks(snapshot: MotorSnapshotData): FactualBlock[] {
+function buildFactualBlocks(snapshot: MotorSnapshotData, terms: TenantTerms): FactualBlock[] {
   const blocks: FactualBlock[] = [];
 
   // REACTIVATION
@@ -147,8 +149,8 @@ function buildFactualBlocks(snapshot: MotorSnapshotData): FactualBlock[] {
     if (top && (top.avgRating ?? 0) >= 4.5) {
       blocks.push({
         type: "STAFF",
-        factualText: `[FACTUAL] Barbero: ${top.staffName} | Rating promedio: ${(top.avgRating ?? 0).toFixed(1)}★ | ` +
-          `Total cortes: ${top.totalCuts}`,
+        factualText: `[FACTUAL] ${terms.staffSingular}: ${top.staffName} | Rating promedio: ${(top.avgRating ?? 0).toFixed(1)}★ | ` +
+          `Total ${terms.rewardUnitPlural}: ${top.totalCuts}`,
         staffId: top.staffId,
         staffName: top.staffName,
         avgRating: top.avgRating,
@@ -164,7 +166,7 @@ function buildFactualBlocks(snapshot: MotorSnapshotData): FactualBlock[] {
         type: "SCHEDULE_GAP",
         factualText: `[FACTUAL] Tipo: HUECO HORARIO | Franja: ${gap.franja} (${gap.horaInicio}:00-${gap.horaFin}:00) | ` +
           `Duración promedio del hueco: ${gap.duracionMinutos} min | ` +
-          `Cortes que cabrían en ese hueco: ~${gap.cortesPerdidos}`,
+          `${capitalizeFirst(terms.rewardUnitPlural)} que cabrían en ese hueco: ~${gap.cortesPerdidos}`,
       });
     }
   }
@@ -226,7 +228,8 @@ interface ToneResponse {
 function assembleRecommendation(
   block: FactualBlock,
   tone: ToneResponse,
-  index: number
+  index: number,
+  terms: TenantTerms
 ): AIRecommendation {
   const titleFiltered = applyCategoricalFilter(tone.title);
   const descFiltered = applyCategoricalFilter(tone.description);
@@ -244,7 +247,7 @@ function assembleRecommendation(
   const base = {
     id: `${block.type.toLowerCase()}-${index}`,
     type: block.type as AIRecommendation["type"],
-    disclaimer: DEFAULT_DISCLAIMER,
+    disclaimer: getDefaultDisclaimer(terms),
   };
 
   if (block.type === "REACTIVATION") {
@@ -316,7 +319,7 @@ Devuelve SOLO JSON: {"tones": [{"title": "...", "description": "...", "whatsappM
   },
   {
     role: "assistant" as const,
-    content: `{"tones": [{"title": "Señal de desconexión detectada", "description": "Notamos un distanciamiento en la frecuencia de este cliente. Enviar un recordatorio amistoso puede ayudar a retomar el ritmo habitual.", "whatsappMessage": "Hace un tiempo que no te vemos por la barbería. ✂️ ¡Te esperamos pronto para dejarte nítido! ¡Reserva hoy mismo!"}]}`
+    content: `{"tones": [{"title": "Señal de desconexión detectada", "description": "Notamos un distanciamiento en la frecuencia de este cliente. Enviar un recordatorio amistoso puede ayudar a retomar el ritmo habitual.", "whatsappMessage": "Hace un tiempo que no te vemos. ¡Te esperamos pronto para tu próxima visita! ¡Agenda hoy mismo!"}]}`
   },
   {
     role: "user" as const,
@@ -332,30 +335,32 @@ Devuelve SOLO JSON: {"tones": [{"title": "...", "description": "...", "whatsappM
   },
   {
     role: "user" as const,
-    content: `Aqui tienes datos factuales de un barbero destacado. Redacta SOLO el tono (titulo, descripcion). No repitas ni reformules las cifras que se te dan, solo redacta el tono alrededor de ellas.
+    content: `Aqui tienes datos factuales de un miembro del equipo destacado. Redacta SOLO el tono (titulo, descripcion). No repitas ni reformules las cifras que se te dan, solo redacta el tono alrededor de ellas.
 
-[FACTUAL] Barbero: Carlos Barbero | Rating promedio: 4.9★ | Total cortes: 50
+[FACTUAL] Profesional: Carlos | Rating promedio: 4.9★ | Total servicios: 50
 
 Devuelve SOLO JSON: {"tones": [{"title": "...", "description": "...", "whatsappMessage": null}]}`
   },
   {
     role: "assistant" as const,
-    content: `{"tones": [{"title": "Rendimiento destacado", "description": "Excelente desempeño en la atención a clientes. Mantener este nivel fortalece la reputación de la barbería.", "whatsappMessage": null}]}`
+    content: `{"tones": [{"title": "Rendimiento destacado", "description": "Excelente desempeño en la atención a clientes. Mantener este nivel fortalece la reputación del negocio.", "whatsappMessage": null}]}`
   },
 ];
 
 async function generateToneWithLLM(
   blocks: FactualBlock[],
   model: "groq" | "openai",
-  apiKey: string
+  apiKey: string,
+  terms: TenantTerms,
+  businessName: string
 ): Promise<TonePromptResult | null> {
   if (blocks.length === 0) return { tones: [], modelUsed: model };
 
   const factualLines = blocks.map((b, i) => `[BLOQUE ${i}] ${b.factualText}`).join("\n\n");
 
-  const userPrompt = `Eres el Director de Estrategia de BarberOS. Recibes bloques de DATOS FACTUALES ya calculados por el Motor — vos NO calculas nada, solo redactas el tono.
+  const userPrompt = `Eres el Director de Estrategia de ${terms.brandName} para ${businessName}, un negocio de tipo ${terms.businessTypeName}. Recibes bloques de DATOS FACTUALES ya calculados por el Motor — vos NO calculas nada, solo redactas el tono.
 
-TU TRABAJO EXCLUSIVO: escribir title, description y whatsappMessage (si aplica) con empatía y cercanía. Voz directa, de barbero a cliente, sin jerga.
+TU TRABAJO EXCLUSIVO: escribir title, description y whatsappMessage (si aplica) con empatía y cercanía. Voz directa, cercana al cliente de una ${terms.businessTypeName.toLowerCase()}, sin jerga. Usa el término "${terms.staffSingular.toLowerCase()}" para el personal y "${terms.rewardUnitSingular}" para cada servicio o atención.
 PROHIBIDO: No repitas ni reformules las cifras que se te dan, solo redacta el tono alrededor de ellas. Esas cifras ya están fijadas fuera de tu alcance.
 PROHIBIDO: lenguaje categórico o de certeza absoluta ("se va a ir", "definitivamente", "vas a perder", etc.).
 OBLIGATORIO: el array de "tones" debe tener LENGTH=${blocks.length} y ORDEN=${blocks.map((b, i) => `${i}=${b.type}`).join(", ")}. No uses IDs para emparejar, el índice del array es la única fuente de verdad.
@@ -418,13 +423,16 @@ Devuelve SOLO JSON con {"tones": [...]} donde cada elemento corresponde al bloqu
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function generateDirectorRecommendations(
-  snapshot: MotorSnapshotData
+  snapshot: MotorSnapshotData,
+  context?: { terms?: TenantTerms; businessName?: string }
 ): Promise<DirectorResponse> {
   const groqApiKey = process.env.GROQ_API_KEY;
   const openAiApiKey = process.env.OPENAI_API_KEY;
+  const terms = context?.terms ?? getTenantTerms("BARBERIA");
+  const businessName = context?.businessName ?? "el negocio";
 
   // Paso 1: construir bloques factuales deterministicamente (sin IA)
-  const blocks = buildFactualBlocks(snapshot);
+  const blocks = buildFactualBlocks(snapshot, terms);
   console.log(`[Director IA] Bloques factuales armador: ${blocks.length} (${blocks.map(b => b.type).join(", ")})`);
 
   if (blocks.length === 0) {
@@ -436,15 +444,15 @@ export async function generateDirectorRecommendations(
         type: "GENERAL",
         priority: "LOW",
         title: "Novedades",
-        description: "El Motor no detecta alertas en este momento. Todo dentro de los parametros normales.",
-        disclaimer: DEFAULT_DISCLAIMER,
+        description: "El Motor no detecta alertas en este momento. Todo dentro de los parámetros normales.",
+        disclaimer: getDefaultDisclaimer(terms),
       }],
     };
   }
 
   // Paso 2: Groq
   if (groqApiKey) {
-    const result = await generateToneWithLLM(blocks, "groq", groqApiKey);
+    const result = await generateToneWithLLM(blocks, "groq", groqApiKey, terms, businessName);
     if (result) {
       // GUARDA DE LONGITUD: si el LLM devolvio cantidad distinta, descartar lote completo
       if (result.tones.length !== blocks.length) {
@@ -454,7 +462,7 @@ export async function generateDirectorRecommendations(
         );
       } else {
         const recommendations = blocks.map((block, i) =>
-          assembleRecommendation(block, result.tones[i], i)
+          assembleRecommendation(block, result.tones[i], i, terms)
         );
         console.log(`[Director IA] ✅ Tono Groq aplicado a ${recommendations.length} recomendaciones.`);
         return { isGenerativeLLM: true, modelUsed: result.modelUsed, recommendations };
@@ -464,7 +472,7 @@ export async function generateDirectorRecommendations(
 
   // Paso 3: OpenAI
   if (openAiApiKey) {
-    const result = await generateToneWithLLM(blocks, "openai", openAiApiKey);
+    const result = await generateToneWithLLM(blocks, "openai", openAiApiKey, terms, businessName);
     if (result) {
       if (result.tones.length !== blocks.length) {
         console.warn(
@@ -473,7 +481,7 @@ export async function generateDirectorRecommendations(
         );
       } else {
         const recommendations = blocks.map((block, i) =>
-          assembleRecommendation(block, result.tones[i], i)
+          assembleRecommendation(block, result.tones[i], i, terms)
         );
         console.log(`[Director IA] ✅ Tono OpenAI aplicado a ${recommendations.length} recomendaciones.`);
         return { isGenerativeLLM: true, modelUsed: result.modelUsed, recommendations };
@@ -483,25 +491,26 @@ export async function generateDirectorRecommendations(
 
   // Paso 4: FALLBACK DETERMINISTICO
   console.warn("[Director IA] ⚠️ FALLBACK ACTIVADO: Motor de reglas deterministico local (sin LLM).");
-  return buildFallbackRecommendations(blocks);
+  return buildFallbackRecommendations(blocks, terms);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECCION 6 — FALLBACK DETERMINISTICO
 // ─────────────────────────────────────────────────────────────────────────────
 
-function buildFallbackRecommendations(blocks: FactualBlock[]): DirectorResponse {
+function buildFallbackRecommendations(blocks: FactualBlock[], terms: TenantTerms): DirectorResponse {
+  const disclaimer = getDefaultDisclaimer(terms);
   const recommendations: AIRecommendation[] = blocks.map((block, index) => {
     if (block.type === "REACTIVATION") {
-      const waMsg = `¡Hola ${block.profileName}! ✂️ Mucho tiempo sin verte por aqui. ` +
-        `¿Todo bien? Te esperamos para tu proximo corte. ¡Reserva ya!`;
+      const waMsg = `¡Hola ${block.profileName}! ✨ Mucho tiempo sin verte por aquí. ` +
+        `¿Todo bien? Te esperamos pronto para tu próximo ${terms.rewardUnitSingular}. ¡Agenda ya!`;
       return {
         id: `fallback-reactivation-${index}`,
         type: "REACTIVATION",
         priority: block.riskLevel === "AT_RISK" ? "HIGH" : "MEDIUM",
-        title: `${block.profileName ?? "Cliente"} — Senal de riesgo detectada`,
+        title: `${block.profileName ?? "Cliente"} — Señal de riesgo detectada`,
         description: block.factualText,
-        disclaimer: DEFAULT_DISCLAIMER,
+        disclaimer,
         actionText: "Enviar mensaje de WhatsApp",
         targetWhatsapp: block.whatsapp,
         whatsappMessage: waMsg,
@@ -513,10 +522,10 @@ function buildFallbackRecommendations(blocks: FactualBlock[]): DirectorResponse 
         id: `fallback-capacity-${index}`,
         type: "CAPACITY",
         priority: "MEDIUM",
-        title: "Analisis de capacidad registrado",
+        title: "Análisis de capacidad registrado",
         description: block.factualText,
-        disclaimer: DEFAULT_DISCLAIMER,
-        actionText: "Revisar configuracion",
+        disclaimer,
+        actionText: "Revisar configuración",
         actionUrl: "/panel/configuracion",
       };
     }
@@ -528,7 +537,7 @@ function buildFallbackRecommendations(blocks: FactualBlock[]): DirectorResponse 
         priority: "HIGH",
         title: "Hueco horario detectado",
         description: block.factualText,
-        disclaimer: DEFAULT_DISCLAIMER,
+        disclaimer,
         actionText: "Revisar horarios",
         actionUrl: "/panel/configuracion",
       };
@@ -539,9 +548,9 @@ function buildFallbackRecommendations(blocks: FactualBlock[]): DirectorResponse 
       id: `fallback-staff-${index}`,
       type: "STAFF",
       priority: "LOW",
-      title: `${block.staffName ?? "Barbero"} — Metricas del equipo`,
+      title: `${block.staffName ?? terms.staffSingular} — Métricas del equipo`,
       description: block.factualText,
-      disclaimer: DEFAULT_DISCLAIMER,
+      disclaimer,
       actionText: "Ver equipo",
     };
   });
