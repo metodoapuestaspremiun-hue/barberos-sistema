@@ -188,25 +188,51 @@ export async function getEvolutionInstanceDetails(
   }
 
   try {
-    const url = `${EVOLUTION_API_URL}/instance/fetchInstances?instanceName=${instanceName}`;
-    const response = await axios.get(url, {
-      headers: {
-        apikey: EVOLUTION_API_KEY,
-      },
-      timeout: 8000,
-    });
-    const inst = Array.isArray(response.data) ? response.data[0] : response.data;
-    if (inst) {
-      const state = inst.connectionStatus || "DISCONNECTED";
-      const ownerPhone = inst.ownerJid ? inst.ownerJid.replace(/@.*$/, "").replace(/\D/g, "") : null;
-      const result = { state, ownerPhone };
-      instanceDetailsCache.set(instanceName, {
-        ...result,
-        expiresAt: Date.now() + INSTANCE_DETAILS_CACHE_MS,
-      });
-      return result;
+    // connectionState devuelve el estado real del socket; fetchInstances puede quedar
+    // con un "connecting" zombie después de una desconexión manual.
+    const stateResponse = await axios.get(
+      `${EVOLUTION_API_URL}/instance/connectionState/${instanceName}`,
+      {
+        headers: {
+          apikey: EVOLUTION_API_KEY,
+        },
+        timeout: 8000,
+      }
+    );
+    const state =
+      stateResponse.data?.instance?.state ||
+      stateResponse.data?.state ||
+      "DISCONNECTED";
+
+    let ownerPhone: string | null = null;
+    if (state === "open" || state === "connected") {
+      try {
+        const detailsResponse = await axios.get(
+          `${EVOLUTION_API_URL}/instance/fetchInstances?instanceName=${instanceName}`,
+          {
+            headers: {
+              apikey: EVOLUTION_API_KEY,
+            },
+            timeout: 8000,
+          }
+        );
+        const inst = Array.isArray(detailsResponse.data)
+          ? detailsResponse.data[0]
+          : detailsResponse.data;
+        ownerPhone = inst?.ownerJid
+          ? inst.ownerJid.replace(/@.*$/, "").replace(/\D/g, "")
+          : null;
+      } catch {
+        ownerPhone = null;
+      }
     }
-    return { state: "DISCONNECTED", ownerPhone: null };
+
+    const result = { state, ownerPhone };
+    instanceDetailsCache.set(instanceName, {
+      ...result,
+      expiresAt: Date.now() + INSTANCE_DETAILS_CACHE_MS,
+    });
+    return result;
   } catch (error: any) {
     console.error("[Evolution API] Error getting instance details:", error.response?.data || error.message);
     return { state: "DISCONNECTED", ownerPhone: null };

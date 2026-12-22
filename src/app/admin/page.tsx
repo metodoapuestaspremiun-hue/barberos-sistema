@@ -24,6 +24,64 @@ interface Barbershop {
   vertical: string;
 }
 
+function toDateInputValue(value: string | Date | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-CA", { timeZone: "America/Guayaquil" });
+}
+
+function dateInputToIso(value: string): string {
+  return new Date(`${value}T05:00:00.000Z`).toISOString();
+}
+
+function formatDateEC(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("es-EC", { timeZone: "America/Guayaquil" });
+}
+
+function getElapsedLabel(value: string): string {
+  const start = new Date(value);
+  if (Number.isNaN(start.getTime())) return "—";
+  const now = new Date();
+  const totalDays = Math.max(0, Math.floor((now.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+  let months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth());
+  if (now.getDate() < start.getDate()) months -= 1;
+  months = Math.max(0, months);
+
+  if (months >= 12) {
+    const years = Math.floor(months / 12);
+    const restMonths = months % 12;
+    return restMonths > 0
+      ? `${years} año${years === 1 ? "" : "s"} y ${restMonths} mes${restMonths === 1 ? "" : "es"}`
+      : `${years} año${years === 1 ? "" : "s"}`;
+  }
+  if (months >= 1) return `${months} mes${months === 1 ? "" : "es"}`;
+  return `${totalDays} día${totalDays === 1 ? "" : "s"}`;
+}
+
+function getExpiryInfo(value: string | null | undefined): { text: string; className: string } {
+  if (!value) return { text: "Sin fecha", className: "text-[#5c554c]" };
+  const end = new Date(value);
+  if (Number.isNaN(end.getTime())) return { text: "Sin fecha", className: "text-[#5c554c]" };
+  const now = new Date();
+  const diffDays = Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0) {
+    const overdue = Math.abs(diffDays);
+    return {
+      text: `Vencido hace ${overdue} día${overdue === 1 ? "" : "s"}`,
+      className: "text-red-400",
+    };
+  }
+  if (diffDays === 0) return { text: "Vence hoy", className: "text-amber-400" };
+  return {
+    text: `En ${diffDays} día${diffDays === 1 ? "" : "s"}`,
+    className: diffDays <= 5 ? "text-amber-400" : "text-[#5c554c]",
+  };
+}
+
 export default function AdminDashboard() {
   const [adminSecret, setAdminSecret] = useState("");
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -41,6 +99,15 @@ export default function AdminDashboard() {
   const [salesAgent, setSalesAgent] = useState("");
   const [planType, setPlanType] = useState<"PRO" | "PREMIUM">("PRO");
   const [vertical, setVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
+  const [startDate, setStartDate] = useState(() => {
+    const today = new Date();
+    return toDateInputValue(today);
+  });
+  const [endDate, setEndDate] = useState(() => {
+    const nextMonth = new Date();
+    nextMonth.setMonth(nextMonth.getMonth() + 1);
+    return toDateInputValue(nextMonth);
+  });
 
   // Estado para la barbería en edición
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -50,6 +117,8 @@ export default function AdminDashboard() {
   const [editGoogleMapsUrl, setEditGoogleMapsUrl] = useState("");
   const [editSalesAgent, setEditSalesAgent] = useState("");
   const [editVertical, setEditVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editTrialEndsAt, setEditTrialEndsAt] = useState("");
 
   // Estado para tab de vendedores
   const [activeTab, setActiveTab] = useState<"barbershops" | "vendedores">("barbershops");
@@ -188,6 +257,8 @@ export default function AdminDashboard() {
           salesAgent: salesAgent.trim() || undefined,
           planType,
           vertical,
+          startDate,
+          endDate,
         }),
       });
 
@@ -203,6 +274,11 @@ export default function AdminDashboard() {
         setOwnerPhone("");
         setSalesAgent("");
         setVertical("BARBERIA");
+        const today = new Date();
+        const nextMonth = new Date();
+        nextMonth.setMonth(nextMonth.getMonth() + 1);
+        setStartDate(toDateInputValue(today));
+        setEndDate(toDateInputValue(nextMonth));
         fetchBarbershops(adminSecret);
       } else {
         const errData = await response.json();
@@ -291,6 +367,8 @@ export default function AdminDashboard() {
     setEditRequiredCuts(shop.requiredCuts);
     setEditGoogleMapsUrl(shop.googleMapsUrl || "");
     setEditSalesAgent(shop.salesAgent || "");
+    setEditStartDate(toDateInputValue(shop.createdAt));
+    setEditTrialEndsAt(toDateInputValue(shop.trialEndsAt));
     setEditVertical(
       shop.vertical === "GABINETE" || shop.vertical === "SALON"
         ? "GABINETE"
@@ -323,6 +401,8 @@ export default function AdminDashboard() {
           googleMapsUrl: editGoogleMapsUrl.trim() || null,
           salesAgent: editSalesAgent.trim() || null,
           vertical: editVertical,
+          ...(editStartDate ? { createdAt: dateInputToIso(editStartDate) } : {}),
+          trialEndsAt: editTrialEndsAt ? dateInputToIso(editTrialEndsAt) : null,
         }),
       });
 
@@ -564,6 +644,31 @@ export default function AdminDashboard() {
                 </select>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c] mb-1">
+                    Inicio del Servicio
+                  </label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full px-3 py-2 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c] mb-1">
+                    Vencimiento
+                  </label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full px-3 py-2 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c] mb-1">
                   Vendedor / Referido por (Opcional)
@@ -662,9 +767,12 @@ export default function AdminDashboard() {
                       <th className="py-3">Negocio</th>
                       <th className="py-3">WhatsApp</th>
                       <th className="py-3">Código PIN</th>
-                    <th className="py-3">Comisión</th>
+                      <th className="py-3">Comisión</th>
+                      <th className="py-3">Vendedor</th>
                       <th className="py-3">Plan</th>
+                      <th className="py-3">Inicio</th>
                       <th className="py-3">Vence</th>
+                      <th className="py-3">Lleva</th>
                       <th className="py-3 text-right">Acciones</th>
                     </tr>
                   </thead>
@@ -674,7 +782,7 @@ export default function AdminDashboard() {
                         {editingId === shop.id ? (
                           <>
                             {/* Formulario Inline de Edición */}
-                            <td className="py-4" colSpan={6}>
+                            <td className="py-4" colSpan={9}>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-[#0a0807] border border-[#2a2520]">
                                 <div>
                                   <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Nombre</label>
@@ -725,6 +833,24 @@ export default function AdminDashboard() {
                                     <option value="ESTILISTA">💇‍♀️ Estilista / Estudio de Belleza</option>
                                     <option value="NEGOCIO">🏪 Negocio / Comercio</option>
                                   </select>
+                                </div>
+                                <div>
+                                  <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Inicio del Servicio</label>
+                                  <input
+                                    type="date"
+                                    value={editStartDate}
+                                    onChange={(e) => setEditStartDate(e.target.value)}
+                                    className="w-full px-2 py-1 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Vencimiento</label>
+                                  <input
+                                    type="date"
+                                    value={editTrialEndsAt}
+                                    onChange={(e) => setEditTrialEndsAt(e.target.value)}
+                                    className="w-full px-2 py-1 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                                  />
                                 </div>
                                 <div className="sm:col-span-2">
                                   <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Link Reseña Google</label>
@@ -847,10 +973,17 @@ export default function AdminDashboard() {
                                 </span>
                               </div>
                             </td>
-                            <td className="py-4">
-                              {shop.trialEndsAt
-                                ? new Date(shop.trialEndsAt).toLocaleDateString("es-EC", { timeZone: "America/Guayaquil" })
-                                : "N/A"}
+                            <td className="py-4 text-xs font-mono text-[#a89e90] whitespace-nowrap">
+                              {formatDateEC(shop.createdAt)}
+                            </td>
+                            <td className="py-4 text-xs font-mono whitespace-nowrap">
+                              <div className="text-[#a89e90]">{formatDateEC(shop.trialEndsAt)}</div>
+                              <div className={`text-[9px] mt-0.5 ${getExpiryInfo(shop.trialEndsAt).className}`}>
+                                {getExpiryInfo(shop.trialEndsAt).text}
+                              </div>
+                            </td>
+                            <td className="py-4 text-xs font-mono text-[#a89e90] whitespace-nowrap">
+                              {getElapsedLabel(shop.createdAt)}
                             </td>
                             <td className="py-4 text-right space-x-1 space-y-1">
                               <button

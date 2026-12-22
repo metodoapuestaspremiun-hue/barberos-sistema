@@ -24,6 +24,8 @@ const CreateBarbershopSchema = z.object({
   ownerPhone: z.string().optional(),
   planType: z.enum(["PRO", "PREMIUM"]).default("PRO"),
   vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).default("BARBERIA"),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de inicio inválida").optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de vencimiento inválida").optional(),
 });
 
 // GET /api/admin/barbershops - Listar todas las barberías
@@ -43,7 +45,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/admin/barbershops - Crear barbería (14 días trial por defecto) + Creación dinámica de WhatsApp
+// POST /api/admin/barbershops - Crear negocio (1 mes por defecto) + Creación dinámica de WhatsApp
 export async function POST(request: NextRequest) {
   if (!validateAdmin(request)) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -83,8 +85,22 @@ export async function POST(request: NextRequest) {
       : `https://${host}/api/webhook/whatsapp`;
     await configureEvolutionWebhook(evolutionInstanceName, webhookUrl);
 
-    const trialEndsAt = new Date();
-    trialEndsAt.setDate(trialEndsAt.getDate() + 14); // 14 días en el futuro
+    const startAt = data.startDate
+      ? new Date(`${data.startDate}T05:00:00.000Z`)
+      : new Date();
+    const trialEndsAt = data.endDate
+      ? new Date(`${data.endDate}T05:00:00.000Z`)
+      : new Date(startAt);
+    if (!data.endDate) {
+      trialEndsAt.setMonth(trialEndsAt.getMonth() + 1);
+    }
+
+    if (Number.isNaN(startAt.getTime()) || Number.isNaN(trialEndsAt.getTime())) {
+      return NextResponse.json(
+        { error: "Las fechas de inicio o vencimiento no son válidas." },
+        { status: 400 }
+      );
+    }
 
     // Generar un PIN aleatorio numérico único de 6 dígitos
     const loginPin = Math.floor(100000 + Math.random() * 900000).toString();
@@ -102,6 +118,7 @@ export async function POST(request: NextRequest) {
         planStatus: "TRIAL",
         planType: data.planType || "PRO",
         vertical: data.vertical || "BARBERIA",
+        createdAt: startAt,
         trialEndsAt,
         connectionStatus: "DISCONNECTED",
         loginPin,
@@ -196,6 +213,8 @@ const UpdateBarbershopSchema = z.object({
   ownerPhone: z.string().nullable().optional(),
   salesAgent: z.string().nullable().optional(),
   vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).optional(),
+  createdAt: z.string().nullable().optional(),
+  trialEndsAt: z.string().nullable().optional(),
 });
 
 // PATCH /api/admin/barbershops - Cambiar planStatus/planType manualmente o editar datos de la barbería
@@ -212,7 +231,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Datos inválidos", details: parsed.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const { barbershopId, planStatus, planType, name, whatsappNumber, requiredCuts, googleMapsUrl, salesAgent, vertical } = parsed.data;
+    const { barbershopId, planStatus, planType, name, whatsappNumber, requiredCuts, googleMapsUrl, salesAgent, vertical, createdAt, trialEndsAt } = parsed.data;
 
     // Construir data de actualización de forma dinámica
     const updateData: any = {};
@@ -223,6 +242,29 @@ export async function PATCH(request: NextRequest) {
     if (googleMapsUrl !== undefined) updateData.googleMapsUrl = googleMapsUrl;
     if (salesAgent !== undefined) updateData.salesAgent = salesAgent;
     if (vertical !== undefined) updateData.vertical = vertical;
+
+    if (createdAt !== undefined) {
+      if (createdAt === null) {
+        return NextResponse.json({ error: "La fecha de inicio es requerida." }, { status: 400 });
+      }
+      const parsedStart = new Date(createdAt);
+      if (Number.isNaN(parsedStart.getTime())) {
+        return NextResponse.json({ error: "Fecha de inicio inválida." }, { status: 400 });
+      }
+      updateData.createdAt = parsedStart;
+    }
+
+    if (trialEndsAt !== undefined) {
+      if (trialEndsAt === null) {
+        updateData.trialEndsAt = null;
+      } else {
+        const parsedEnd = new Date(trialEndsAt);
+        if (Number.isNaN(parsedEnd.getTime())) {
+          return NextResponse.json({ error: "Fecha de vencimiento inválida." }, { status: 400 });
+        }
+        updateData.trialEndsAt = parsedEnd;
+      }
+    }
     
     if (whatsappNumber !== undefined) {
       const normalized = normalizeWhatsapp(whatsappNumber);
