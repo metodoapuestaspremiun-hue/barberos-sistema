@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
@@ -76,22 +76,24 @@ export async function POST(request: NextRequest) {
     // El barbero registra una visita sin identificar al cliente
     // ======================================================
     if (isAnonymous) {
-      await prisma.barberVisit.create({
-        data: {
-          customerId: null,            // CF: sin cliente identificado
-          barbershopId,                // Siempre requerido para scoping
-          staffId: staffId ?? null,
-          rating: null,
-          status: "APPROVED",
-          checkinMethod: "BARBER_ASSISTED_ANONYMOUS",
-          visitHour: getEcuadorHour(new Date()),
-          services: services ? JSON.stringify(services) : null,
-        },
-      });
-      await prisma.barbershop.update({
-        where: { id: barbershopId },
-        data: { anonymousVisitCounter: { increment: 1 } },
-      });
+      await Promise.all([
+        prisma.barberVisit.create({
+          data: {
+            customerId: null,            // CF: sin cliente identificado
+            barbershopId,                // Siempre requerido para scoping
+            staffId: staffId ?? null,
+            rating: null,
+            status: "APPROVED",
+            checkinMethod: "BARBER_ASSISTED_ANONYMOUS",
+            visitHour: getEcuadorHour(new Date()),
+            services: services ? JSON.stringify(services) : null,
+          },
+        }),
+        prisma.barbershop.update({
+          where: { id: barbershopId },
+          data: { anonymousVisitCounter: { increment: 1 } },
+        }),
+      ]);
       return NextResponse.json({ success: true, anonymous: true }, { status: 201 });
     }
 
@@ -137,35 +139,36 @@ export async function POST(request: NextRequest) {
     let profileIdToUse = customer.activeProfileId;
     if (!profileIdToUse && customer.profiles && customer.profiles.length > 0) {
       profileIdToUse = customer.profiles[0].id;
-      // Auto-reparar activeProfileId si estaba nulo
-      await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { activeProfileId: profileIdToUse }
-      });
     }
 
-    let updatedProfile: { cutsCount: number } | null = null;
-    if (profileIdToUse) {
-      updatedProfile = await prisma.customerProfile.update({
-        where: { id: profileIdToUse },
-        data: { cutsCount: { increment: 1 } }
-      });
-    }
-
-    // Crear registro de visita con checkinMethod y hora
-    await prisma.barberVisit.create({
-      data: {
-        customerId: customer.id,
-        barbershopId,                  // Siempre incluir para scoping multi-tenant
-        profileId: profileIdToUse,     // <- INYECTADO AHORA
-        staffId: staffId ?? null,
-        rating: null,
-        status: "APPROVED",
-        checkinMethod: checkinMethod ?? "BARBER_ASSISTED_KNOWN",
-        visitHour: getEcuadorHour(new Date()),
-        services: services ? JSON.stringify(services) : null,
-      },
-    });
+    // Actualizar perfil, crear visita y reparar activeProfileId en paralelo
+    const [updatedProfile] = await Promise.all([
+      profileIdToUse
+        ? prisma.customerProfile.update({
+            where: { id: profileIdToUse },
+            data: { cutsCount: { increment: 1 } }
+          })
+        : Promise.resolve(null),
+      prisma.barberVisit.create({
+        data: {
+          customerId: customer.id,
+          barbershopId,                  // Siempre incluir para scoping multi-tenant
+          profileId: profileIdToUse,     // <- INYECTADO AHORA
+          staffId: staffId ?? null,
+          rating: null,
+          status: "APPROVED",
+          checkinMethod: checkinMethod ?? "BARBER_ASSISTED_KNOWN",
+          visitHour: getEcuadorHour(new Date()),
+          services: services ? JSON.stringify(services) : null,
+        },
+      }),
+      profileIdToUse && customer.activeProfileId !== profileIdToUse
+        ? prisma.barberCustomer.update({
+            where: { id: customer.id },
+            data: { activeProfileId: profileIdToUse }
+          })
+        : Promise.resolve(null),
+    ]);
 
 
     const { requiredCuts, evolutionInstance, evolutionApiKey } = barbershop;
@@ -198,11 +201,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    await sendWhatsAppMessage({
-      instance: evolutionInstance,
-      apiKey: evolutionApiKey,
-      to: whatsapp!, // garantizado no-null en Flujo B (validado antes con isAnonymous check)
-      message,
+    // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación
+    after(async () => {
+      try {
+        await sendWhatsAppMessage({
+          instance: evolutionInstance,
+          apiKey: evolutionApiKey,
+          to: whatsapp!, // garantizado no-null en Flujo B (validado antes con isAnonymous check)
+          message,
+        });
+      } catch (error) {
+        console.error("[Visits API] Error enviando WhatsApp en segundo plano:", error);
+      }
     });
 
     return NextResponse.json(

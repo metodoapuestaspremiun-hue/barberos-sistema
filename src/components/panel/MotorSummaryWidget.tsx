@@ -5,6 +5,9 @@ import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 interface MotorSummaryWidgetProps {
   barbershopId: string;
+  isPremium?: boolean;
+  vertical?: string | null;
+  customTerms?: string | null;
 }
 
 /**
@@ -19,18 +22,27 @@ interface MotorSummaryWidgetProps {
  * Lee SOLO de MotorSnapshot (resultado ya calculated), nunca de tablas de visitas/clientes.
  * Esto es obligatorio por la arquitectura del Motor (doc 19, Sección 1).
  */
-export default async function MotorSummaryWidget({ barbershopId }: MotorSummaryWidgetProps) {
+export default async function MotorSummaryWidget({
+  barbershopId,
+  isPremium: isPremiumProp,
+  vertical: verticalProp,
+  customTerms: customTermsProp,
+}: MotorSummaryWidgetProps) {
   // 🔒 Gate de Plan — render condicional por planType
-  const isPremium = await isPremiumBarbershop(barbershopId);
+  const isPremium =
+    isPremiumProp ?? (await isPremiumBarbershop(barbershopId));
   if (!isPremium) {
     return null;
   }
 
   // Obtener la vertical del negocio para aplicar colores según GabineteOS vs BarberOS
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-    select: { vertical: true, customTerms: true },
-  });
+  const barbershop =
+    verticalProp !== undefined
+      ? { vertical: verticalProp, customTerms: customTermsProp ?? null }
+      : await prisma.barbershop.findUnique({
+          where: { id: barbershopId },
+          select: { vertical: true, customTerms: true },
+        });
   const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
   // Premium: leer el snapshot más reciente

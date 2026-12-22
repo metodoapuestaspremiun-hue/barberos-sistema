@@ -1,20 +1,13 @@
 // filepath: src/app/(panel)/panel/page.tsx
-import { verifySession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
-import { isPremiumBarbershop } from "@/lib/plan-guard";
+import { getPanelContext } from "@/lib/panel-context";
 import { calculateCustomerMetrics } from "@/lib/customer-intervals";
 import DashboardClient from "@/components/panel/DashboardClient";
 import MotorSummaryWidget from "@/components/panel/MotorSummaryWidget";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 export default async function DashboardPage() {
-  const session = await verifySession();
+  const { session, barbershop, isPremium, terms } = await getPanelContext();
   const barbershopId = session.barbershopId;
-  const isPremium = await isPremiumBarbershop(barbershopId);
-
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-  });
 
   if (!barbershop) {
     return (
@@ -24,26 +17,36 @@ export default async function DashboardPage() {
     );
   }
 
-  const customers = await prisma.barberCustomer.findMany({
-    where: { barbershopId },
-    orderBy: { cutsCount: "desc" },
-  });
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const allApprovedVisits = await prisma.barberVisit.findMany({
-    where: {
-      barbershopId,
-      status: "APPROVED",
-      customerId: { not: null },
-    },
-    select: {
-      customerId: true,
-      createdAt: true,
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  const [customers, approvedVisits, recentVisitsData] = await Promise.all([
+    prisma.barberCustomer.findMany({
+      where: { barbershopId },
+      orderBy: { cutsCount: "desc" },
+    }),
+    prisma.barberVisit.findMany({
+      where: {
+        barbershopId,
+        status: "APPROVED",
+      },
+      select: {
+        customerId: true,
+        createdAt: true,
+        rating: true,
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.barberVisit.findMany({
+      where: { barbershopId, createdAt: { gte: startOfDay } },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    }),
+  ]);
 
   const customerVisitsMap = new Map<string, Date[]>();
-  allApprovedVisits.forEach((v) => {
+  approvedVisits.forEach((v) => {
     if (v.customerId) {
       if (!customerVisitsMap.has(v.customerId)) customerVisitsMap.set(v.customerId, []);
       customerVisitsMap.get(v.customerId)!.push(new Date(v.createdAt));
@@ -66,40 +69,16 @@ export default async function DashboardPage() {
     };
   });
 
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-
-  await prisma.barberVisit.count({
-    where: {
-      barbershopId,
-      status: "APPROVED",
-      createdAt: { gte: startOfDay },
-    },
-  });
-
   const totalCustomers = customers.length;
-
-  const newCustomersThisMonth = await prisma.barberCustomer.count({
-    where: {
-      barbershopId,
-      lastVisitAt: { gte: startOfMonth },
-    },
-  });
+  const newCustomersThisMonth = customers.filter(
+    (c) => c.lastVisitAt && new Date(c.lastVisitAt) >= startOfMonth
+  ).length;
 
   const recurrentCustomers = customers.filter((c) => c.cutsCount >= 2).length;
   const retentionRate =
     totalCustomers > 0 ? Math.round((recurrentCustomers / totalCustomers) * 100) : 0;
 
-  const ratedVisits = await prisma.barberVisit.findMany({
-    where: {
-      barbershopId,
-      status: "APPROVED",
-      rating: { not: null },
-    },
-    select: { rating: true, createdAt: true },
-  });
-
+  const ratedVisits = approvedVisits.filter((v) => v.rating !== null);
   const totalRatings = ratedVisits.length;
   const avgRating =
     totalRatings > 0
@@ -125,8 +104,6 @@ export default async function DashboardPage() {
   const rawHealthScore = Math.round(repScore + retScore + newScore + inactiveScore + revScore);
   const healthScore = Math.min(100, Math.max(0, rawHealthScore));
 
-  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
-
   let healthStatus = "Excelente";
   let healthDot = "bg-emerald-400";
   let healthMessage = "Retorno constante y clientes al día.";
@@ -150,12 +127,6 @@ export default async function DashboardPage() {
   }));
 
   // Visitas recientes
-  const recentVisitsData = await prisma.barberVisit.findMany({
-    where: { barbershopId, createdAt: { gte: startOfDay } },
-    orderBy: { createdAt: "desc" },
-    take: 10,
-  });
-
   const recentVisits = recentVisitsData.map((visit) => {
     const customer = visit.customerId ? customers.find((c) => c.id === visit.customerId) : null;
     return {
@@ -191,7 +162,14 @@ export default async function DashboardPage() {
       preCutCustomers={preCutCustomers}
       vipCustomers={vipCustomers}
       recentVisits={recentVisits}
-      motorWidget={<MotorSummaryWidget barbershopId={barbershopId} />}
+      motorWidget={
+        <MotorSummaryWidget
+          barbershopId={barbershopId}
+          isPremium={isPremium}
+          vertical={barbershop.vertical}
+          customTerms={barbershop.customTerms}
+        />
+      }
     />
   );
 }

@@ -1,15 +1,12 @@
-import { verifySession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
+import { getPanelContext } from "@/lib/panel-context";
 import { headers } from "next/headers";
 import PanelHero from "@/components/redesign/PanelHero";
 import MetricTile from "@/components/redesign/MetricTile";
 import BarberosView from "@/components/panel/BarberosView";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
-import { getEvolutionInstanceDetails } from "@/lib/evolution";
-import { sanitizePhone } from "@/lib/phone";
 
 export default async function BarberosPage() {
-  const session = await verifySession();
+  const { session, barbershop, terms } = await getPanelContext();
   const barbershopId = session.barbershopId;
 
   // URL pública para el link fijo del QR (/checkin/<barbería>)
@@ -18,43 +15,16 @@ export default async function BarberosPage() {
   const protocol = headersList.get("x-forwarded-proto") || "https";
   const checkinBaseUrl = `${protocol}://${host}`;
 
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-    select: { id: true, evolutionInstance: true, whatsappNumber: true, whatsappConnected: true, currentBoxCode: true, name: true, vertical: true, customTerms: true },
-  });
-
-  // Sincronización dinámica: Si hay instancia en Evolution, verificar el número actualmente conectado (ownerJid)
-  // OJO: nunca usar valores inválidos (Evolution puede mandar códigos HTTP como 401/428
-  // en el campo del número). Si no hay un teléfono válido, caemos al número registrado.
-  if (barbershop?.evolutionInstance) {
-    try {
-      const details = await getEvolutionInstanceDetails(barbershop.evolutionInstance);
-      const ownerPhone = sanitizePhone(details.ownerPhone);
-      if (ownerPhone && ownerPhone !== barbershop.whatsappConnected) {
-        // Sincronizar en DB de forma asíncrona en background
-        prisma.barbershop
-          .update({
-            where: { id: barbershop.id },
-            data: { whatsappConnected: ownerPhone },
-          })
-          .catch(console.error);
-      }
-    } catch {
-      // Usar el que ya tiene en DB si falla la llamada
-    }
-  }
-
-  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
-
-  const staff = await prisma.barberStaff.findMany({
-    where: { barbershopId },
-    orderBy: { name: "asc" },
-  });
-
-  const customers = await prisma.barberCustomer.findMany({
-    where: { barbershopId },
-    select: { id: true, name: true, whatsapp: true },
-  });
+  const [staff, customers] = await Promise.all([
+    prisma.barberStaff.findMany({
+      where: { barbershopId },
+      orderBy: { name: "asc" },
+    }),
+    prisma.barberCustomer.findMany({
+      where: { barbershopId },
+      select: { id: true, name: true, whatsapp: true },
+    }),
+  ]);
   const customerMap = new Map(customers.map((c) => [c.id, c]));
   const customerIds = customers.map((c) => c.id);
 

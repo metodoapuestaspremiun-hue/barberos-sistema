@@ -1,6 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { sendWhatsAppMessage, getEvolutionInstanceDetails } from "@/lib/evolution";
+import {
+  sendWhatsAppMessage,
+  getEvolutionInstanceDetails,
+  invalidateEvolutionInstanceDetails,
+} from "@/lib/evolution";
 import { generateBoxCode } from "@/lib/boxcode";
 import webpush from "web-push";
 import { getEcuadorHour } from "@/lib/time-ec";
@@ -46,6 +50,22 @@ interface WebhookPayload {
  */
 function normalizeEvent(event: string | undefined): string {
   return (event || "").toLowerCase().replace(/[_.]/g, "");
+}
+
+type WhatsAppMessageParams = Parameters<typeof sendWhatsAppMessage>[0];
+
+/**
+ * Encola el envío para después de responderle a Evolution.
+ * En Vercel/serverless `after` mantiene viva la invocación hasta terminar el envío.
+ */
+function sendWhatsAppAfterResponse(params: WhatsAppMessageParams) {
+  after(async () => {
+    try {
+      await sendWhatsAppMessage(params);
+    } catch (error) {
+      console.error("[Evolution API] Error enviando WhatsApp en segundo plano:", error);
+    }
+  });
 }
 
 async function processMessage(payload: WebhookPayload) {
@@ -184,50 +204,56 @@ async function processMessage(payload: WebhookPayload) {
       return NextResponse.json({ success: true });
     }
 
-    // Si el cliente envía el código de caja, el check-in TIENE PRIORIDAD ABSOLUTA.
-    // Limpiar cualquier visita PENDING anterior no procesada por el barbero
-    await prisma.barberVisit.deleteMany({
-      where: {
-        customerId: customer.id,
-        status: "PENDING",
-      },
-    });
-
-    // Resetear cualquier estado de sesión previo congelado (ej: si no respondió una calificación previa)
+    // Resolver perfil y datos a corregir del cliente antes de lanzar consultas
+    let profileIdToUse = customer.activeProfileId;
+    if (!profileIdToUse && customer.profiles && customer.profiles.length > 0) {
+      profileIdToUse = customer.profiles[0].id;
+    }
+    const customerFixData: { sessionState?: string; activeProfileId?: string } = {};
     if (customer.sessionState !== "IDLE") {
-      await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { sessionState: "IDLE" },
-      });
-      customer.sessionState = "IDLE";
+      customerFixData.sessionState = "IDLE";
+    }
+    if (profileIdToUse && customer.activeProfileId !== profileIdToUse) {
+      customerFixData.activeProfileId = profileIdToUse;
     }
 
     // Detectar si el mensaje incluye el nombre del barbero (QR individual)
     // Formato esperado: "...Me atendió Carlos"
-    let preAssignedStaffId: string | null = null;
     const staffMatch = messageText.match(/atendi[oó]\s+([^.,!?]+)/i);
-    if (staffMatch) {
+    const staffLookupPromise = staffMatch
+      ? prisma.barberStaff.findMany({
+          where: { barbershopId: barbershop.id },
+        })
+      : Promise.resolve(null);
+
+    // Limpiar PENDING anterior y corregir estado del cliente en paralelo con la búsqueda de staff
+    const [, staffMembers] = await Promise.all([
+      Promise.all([
+        prisma.barberVisit.deleteMany({
+          where: {
+            customerId: customer.id,
+            status: "PENDING",
+          },
+        }),
+        Object.keys(customerFixData).length > 0
+          ? prisma.barberCustomer.update({
+              where: { id: customer.id },
+              data: customerFixData,
+            })
+          : Promise.resolve(null),
+      ]),
+      staffLookupPromise,
+    ]);
+
+    let preAssignedStaffId: string | null = null;
+    if (staffMatch && staffMembers) {
       const staffNameFromMsg = staffMatch[1].trim().replace(/[.,!?]+$/, "");
-      const staffMembers = await prisma.barberStaff.findMany({
-        where: { barbershopId: barbershop.id },
-      });
       const matched = staffMembers.find((s) =>
         staffNameFromMsg.toLowerCase().includes(s.name.toLowerCase())
       );
       if (matched) {
         preAssignedStaffId = matched.id;
       }
-    }
-
-    // Buscar perfil a usar
-    let profileIdToUse = customer.activeProfileId;
-    if (!profileIdToUse && customer.profiles && customer.profiles.length > 0) {
-      profileIdToUse = customer.profiles[0].id;
-      // Auto-reparar activeProfileId si estaba nulo
-      await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { activeProfileId: profileIdToUse }
-      });
     }
 
     // Crear visita (con staffId pre-asignado si vino del QR del barbero) + regenerar código EN PARALELO.
@@ -263,19 +289,21 @@ async function processMessage(payload: WebhookPayload) {
       : (barbershop.vertical || "").toUpperCase() === "NEGOCIO"
       ? "🏪"
       : "✂️";
-    sendWhatsAppMessage({
+    sendWhatsAppAfterResponse({
       instance: barbershop.evolutionInstance,
       apiKey: barbershop.evolutionApiKey,
       to: whatsapp,
       message: `¡Gracias! Avisándole a tu ${checkinTerms.staffSingular.toLowerCase()} para registrar tu ${checkinTerms.rewardUnitSingular}. ${checkinIcon}`,
-    }).catch((err) => console.error("[WA Reply] Error:", err));
+    });
 
-    // PRIORIDAD 2: Enviar notificaciones push al barbero en segundo plano (no bloquea)
-    prisma.pushSubscription
-      .findMany({
-        where: { barbershopId: barbershop.id },
-      })
-      .then((subs) => {
+    // PRIORIDAD 2: Enviar notificaciones push al barbero después de responder a Evolution
+    after(async () => {
+      try {
+        const subs = await prisma.pushSubscription.findMany({
+          where: { barbershopId: barbershop.id },
+        });
+        if (subs.length === 0) return;
+
         const customerName = customer?.name || "Cliente Frecuente";
         const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
         const isLubricadora = terms.businessTypeName.toLowerCase().includes("lubricadora");
@@ -292,27 +320,34 @@ async function processMessage(payload: WebhookPayload) {
           url: "/panel",
         });
 
-        subs.forEach((sub) => {
-          webpush
-            .sendNotification(
-              {
-                endpoint: sub.endpoint,
-                keys: {
-                  p256dh: sub.p256dh,
-                  auth: sub.auth,
+        await Promise.all(
+          subs.map(async (sub) => {
+            try {
+              await webpush.sendNotification(
+                {
+                  endpoint: sub.endpoint,
+                  keys: {
+                    p256dh: sub.p256dh,
+                    auth: sub.auth,
+                  },
                 },
-              },
-              pushPayload
-            )
-            .catch((err) => {
-              console.error("[WebPush] Fallo al notificar a endpoint:", sub.endpoint, err.message);
-              if (err.statusCode === 410 || err.statusCode === 404) {
-                prisma.pushSubscription.delete({ where: { id: sub.id } }).catch(() => {});
+                pushPayload
+              );
+            } catch (err) {
+              const pushError = err as { message?: string; statusCode?: number };
+              console.error("[WebPush] Fallo al notificar a endpoint:", sub.endpoint, pushError.message);
+              if (pushError.statusCode === 410 || pushError.statusCode === 404) {
+                await prisma.pushSubscription
+                  .delete({ where: { id: sub.id } })
+                  .catch(() => {});
               }
-            });
-        });
-      })
-      .catch((e) => console.error("[WebPush] Error buscando suscripciones:", e));
+            }
+          })
+        );
+      } catch (e) {
+        console.error("[WebPush] Error buscando suscripciones:", e);
+      }
+    });
 
     return;
   }
@@ -324,10 +359,16 @@ async function processMessage(payload: WebhookPayload) {
 
   // Máquina de estados para selección de profesional o calificaciones
   if (customer.sessionState === "AWAITING_STAFF") {
-    const staffMembers = await prisma.barberStaff.findMany({
-      where: { barbershopId: barbershop.id },
-      orderBy: { name: "asc" },
-    });
+    const [staffMembers, lastVisit] = await Promise.all([
+      prisma.barberStaff.findMany({
+        where: { barbershopId: barbershop.id },
+        orderBy: { name: "asc" },
+      }),
+      prisma.barberVisit.findFirst({
+        where: { customerId: customer.id },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
 
     let selectedStaff = null;
     const inputNumber = parseInt(messageText.trim(), 10);
@@ -345,7 +386,7 @@ async function processMessage(payload: WebhookPayload) {
       const optionsText = staffMembers
         .map((s, idx) => `${idx + 1}. ${s.name}`)
         .join("\n");
-      await sendWhatsAppMessage({
+      sendWhatsAppAfterResponse({
         instance: barbershop.evolutionInstance,
         apiKey: barbershop.evolutionApiKey,
         to: whatsapp,
@@ -354,26 +395,21 @@ async function processMessage(payload: WebhookPayload) {
       return;
     }
 
-    // Buscar la última visita del cliente
-    const lastVisit = await prisma.barberVisit.findFirst({
-      where: { customerId: customer.id },
-      orderBy: { createdAt: "desc" },
-    });
+    // Actualizar visita y estado del cliente en paralelo
+    await Promise.all([
+      lastVisit && selectedStaff
+        ? prisma.barberVisit.update({
+            where: { id: lastVisit.id },
+            data: { staffId: selectedStaff.id },
+          })
+        : Promise.resolve(null),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data: { sessionState: "AWAITING_RATING" },
+      }),
+    ]);
 
-    if (lastVisit && selectedStaff) {
-      await prisma.barberVisit.update({
-        where: { id: lastVisit.id },
-        data: { staffId: selectedStaff.id },
-      });
-    }
-
-    // Transicionar al estado de calificación AWAITING_RATING
-    await prisma.barberCustomer.update({
-      where: { id: customer.id },
-      data: { sessionState: "AWAITING_RATING" },
-    });
-
-    await sendWhatsAppMessage({
+    sendWhatsAppAfterResponse({
       instance: barbershop.evolutionInstance,
       apiKey: barbershop.evolutionApiKey,
       to: whatsapp,
@@ -383,11 +419,17 @@ async function processMessage(payload: WebhookPayload) {
   }
 
   if (customer.sessionState === "AWAITING_FEEDBACK") {
-    // Buscar la última visita del cliente para adjuntar el comentario
-    const lastVisit = await prisma.barberVisit.findFirst({
-      where: { customerId: customer.id, status: "APPROVED" },
-      orderBy: { createdAt: "desc" },
-    });
+    // Buscar la última visita aprobada y resetear sesión en paralelo
+    const [lastVisit] = await Promise.all([
+      prisma.barberVisit.findFirst({
+        where: { customerId: customer.id, status: "APPROVED" },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data: { sessionState: "IDLE" },
+      }),
+    ]);
 
     if (lastVisit) {
       await prisma.barberVisit.update({
@@ -396,13 +438,7 @@ async function processMessage(payload: WebhookPayload) {
       });
     }
 
-    // Resetear sesión del cliente
-    await prisma.barberCustomer.update({
-      where: { id: customer.id },
-      data: { sessionState: "IDLE" },
-    });
-
-    await sendWhatsAppMessage({
+    sendWhatsAppAfterResponse({
       instance: barbershop.evolutionInstance,
       apiKey: barbershop.evolutionApiKey,
       to: whatsapp,
@@ -415,7 +451,7 @@ async function processMessage(payload: WebhookPayload) {
     // Extraer rating (primer dígito numérico)
     const ratingMatch = messageText.match(/\d/);
     if (!ratingMatch) {
-      await sendWhatsAppMessage({
+      sendWhatsAppAfterResponse({
         instance: barbershop.evolutionInstance,
         apiKey: barbershop.evolutionApiKey,
         to: whatsapp,
@@ -426,7 +462,7 @@ async function processMessage(payload: WebhookPayload) {
 
     const rating = parseInt(ratingMatch[0], 10);
     if (rating < 1 || rating > 5) {
-      await sendWhatsAppMessage({
+      sendWhatsAppAfterResponse({
         instance: barbershop.evolutionInstance,
         apiKey: barbershop.evolutionApiKey,
         to: whatsapp,
@@ -445,24 +481,28 @@ async function processMessage(payload: WebhookPayload) {
       orderBy: { createdAt: "desc" },
     });
 
-    if (lastVisit) {
-      await prisma.barberVisit.update({
-        where: { id: lastVisit.id },
-        data: { rating },
-      });
-    }
+    await Promise.all([
+      lastVisit
+        ? prisma.barberVisit.update({
+            where: { id: lastVisit.id },
+            data: { rating },
+          })
+        : Promise.resolve(null),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data:
+          rating === 5
+            ? { sessionState: "IDLE", firstReviewSent: true }
+            : { sessionState: "AWAITING_FEEDBACK" },
+      }),
+    ]);
 
     if (rating === 5) {
       // 5 Estrellas: Enviar de inmediato la invitación a dejar reseña en Google
-      await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { sessionState: "IDLE", firstReviewSent: true },
-      });
-
       // Si existe la URL directa configurada en la barbería, la usamos; si no, el acortador
       const reviewUrl = barbershop.googleMapsUrl || `${process.env.NEXT_PUBLIC_BASE_URL || "http://www.barberosplus.com"}/r/${barbershop.id}`;
 
-      await sendWhatsAppMessage({
+      sendWhatsAppAfterResponse({
         instance: barbershop.evolutionInstance,
         apiKey: barbershop.evolutionApiKey,
         to: whatsapp,
@@ -470,12 +510,7 @@ async function processMessage(payload: WebhookPayload) {
       });
     } else {
       // 1 a 4 Estrellas: Pedir opinión por escrito para mejorar internamente
-      await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { sessionState: "AWAITING_FEEDBACK" },
-      });
-
-      await sendWhatsAppMessage({
+      sendWhatsAppAfterResponse({
         instance: barbershop.evolutionInstance,
         apiKey: barbershop.evolutionApiKey,
         to: whatsapp,
@@ -530,17 +565,25 @@ export async function POST(request: NextRequest) {
         // NO un teléfono. Guardarlo dejaba el QR apuntando a wa.me/401 y el cliente
         // "no reconocía" el código. Solo aceptamos valores que parezcan teléfonos.
         let whatsappConnectedNumber = sanitizePhone(payload.data?.phone);
-        if (!whatsappConnectedNumber && (connectionState === "open" || connectionState === "connected")) {
-          // Consultar Evolution API para obtener el ownerJid real si no viene en el payload directo
-          try {
-            const details = await getEvolutionInstanceDetails(evolutionInstance);
-            whatsappConnectedNumber = sanitizePhone(details.ownerPhone);
-          } catch (e) {
-            console.error("[Webhook WhatsApp] Error fetching instance details on connectionupdate:", e);
-          }
+        const needsOwnerPhone =
+          !whatsappConnectedNumber &&
+          (connectionState === "open" || connectionState === "connected");
+
+        // Buscar negocio y consultar ownerJid en paralelo
+        const [barbershop, details] = await Promise.all([
+          prisma.barbershop.findFirst({ where: { evolutionInstance } }),
+          needsOwnerPhone
+            ? getEvolutionInstanceDetails(evolutionInstance, true).catch((e) => {
+                console.error("[Webhook WhatsApp] Error fetching instance details on connectionupdate:", e);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
+
+        if (details?.ownerPhone) {
+          whatsappConnectedNumber = sanitizePhone(details.ownerPhone);
         }
 
-        const barbershop = await prisma.barbershop.findFirst({ where: { evolutionInstance } });
         if (barbershop) {
           await prisma.barbershop.update({
             where: { id: barbershop.id },
@@ -551,6 +594,7 @@ export async function POST(request: NextRequest) {
             },
           });
         }
+        invalidateEvolutionInstanceDetails(evolutionInstance);
       }
     } else {
       // Mensajes regulares — procesar completo antes de retornar

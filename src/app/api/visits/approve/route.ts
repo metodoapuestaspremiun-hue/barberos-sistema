@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
@@ -66,13 +66,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Obtener cliente y barbería (validando estrictamente que el cliente pertenezca a la barbería autenticada)
-    const customer = await prisma.barberCustomer.findFirst({
-      where: { 
-        id: visit.customerId,
-        barbershopId
-      },
-    });
+    // Obtener cliente, barbería y equipo en paralelo (validando pertenencia a la barbería autenticada)
+    const [customer, barbershop, staffMembers] = await Promise.all([
+      prisma.barberCustomer.findFirst({
+        where: {
+          id: visit.customerId,
+          barbershopId,
+        },
+      }),
+      prisma.barbershop.findUnique({
+        where: { id: barbershopId },
+      }),
+      prisma.barberStaff.findMany({
+        where: { barbershopId },
+        orderBy: { name: "asc" },
+      }),
+    ]);
 
     if (!customer) {
       return NextResponse.json(
@@ -81,53 +90,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const barbershop = await prisma.barbershop.findUnique({
-      where: { id: customer.barbershopId },
-      include: { staff: true },
-    });
-
     if (!barbershop) {
       return NextResponse.json({ success: false, error: "Barbería no encontrada" }, { status: 404 });
     }
-
-    // Actualizar visita (preservar staffId pre-asignado desde QR individual del barbero)
-    await prisma.barberVisit.update({
-      where: { id: visitId },
-      data: {
-        status: "APPROVED",
-        staffId: staffId ?? visit.staffId ?? null,
-      },
-    });
-
-    // Verificar si la barbería tiene equipo configurado
-    const staffMembers = await prisma.barberStaff.findMany({
-      where: { barbershopId: barbershop.id },
-      orderBy: { name: "asc" },
-    });
 
     // Si la visita ya tiene staffId (del QR individual del barbero), saltar pregunta de selección
     const alreadyHasStaff = !!(staffId || visit.staffId);
     const hasStaffOptions = staffMembers.length > 0 && !alreadyHasStaff;
     const nextState = hasStaffOptions ? "AWAITING_STAFF" : "AWAITING_RATING";
 
-    // Actualizar cliente (incrementar cortes y pedir profesional o rating)
-    const updatedCustomer = await prisma.barberCustomer.update({
-      where: { id: customer.id },
-      data: {
-        cutsCount: { increment: 1 },
-        lastVisitAt: new Date(),
-        sessionState: nextState,
-      },
-    });
-
-    // Sincronizar el contador del perfil individual (para loyaltyMode BY_PROFILE)
-    let updatedProfile: { cutsCount: number } | null = null;
-    if (visit.profileId) {
-      updatedProfile = await prisma.customerProfile.update({
-        where: { id: visit.profileId },
-        data: { cutsCount: { increment: 1 } },
-      });
-    }
+    // Actualizar visita, cliente y perfil en paralelo
+    const [updatedCustomer, updatedProfile] = await Promise.all([
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data: {
+          cutsCount: { increment: 1 },
+          lastVisitAt: new Date(),
+          sessionState: nextState,
+        },
+      }),
+      visit.profileId
+        ? prisma.customerProfile.update({
+            where: { id: visit.profileId },
+            data: { cutsCount: { increment: 1 } },
+          })
+        : Promise.resolve(null),
+      prisma.barberVisit.update({
+        where: { id: visitId },
+        data: {
+          status: "APPROVED",
+          staffId: staffId ?? visit.staffId ?? null,
+        },
+      }),
+    ]);
 
     // Construir mensaje de WhatsApp
     const requiredCuts = barbershop.requiredCuts;
@@ -177,11 +172,18 @@ export async function POST(request: NextRequest) {
         : `\n\nPor favor, responde del 1 al 5 para calificar la atención de hoy.`;
     }
 
-    await sendWhatsAppMessage({
-      instance: barbershop.evolutionInstance,
-      apiKey: barbershop.evolutionApiKey,
-      to: customer.whatsapp,
-      message,
+    // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación
+    after(async () => {
+      try {
+        await sendWhatsAppMessage({
+          instance: barbershop.evolutionInstance,
+          apiKey: barbershop.evolutionApiKey,
+          to: customer.whatsapp,
+          message,
+        });
+      } catch (error) {
+        console.error("[Approve API] Error enviando WhatsApp en segundo plano:", error);
+      }
     });
 
     return NextResponse.json({

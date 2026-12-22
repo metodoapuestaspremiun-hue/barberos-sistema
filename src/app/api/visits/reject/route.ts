@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
@@ -84,12 +84,18 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Enviar mensaje de rechazo
-    await sendWhatsAppMessage({
-      instance: barbershop.evolutionInstance,
-      apiKey: barbershop.evolutionApiKey,
-      to: customer.whatsapp,
-      message: "No pudimos validar tu check-in. Por favor, acércate a la caja. ✂️",
+    // Enviar mensaje de rechazo después de responder al panel
+    after(async () => {
+      try {
+        await sendWhatsAppMessage({
+          instance: barbershop.evolutionInstance,
+          apiKey: barbershop.evolutionApiKey,
+          to: customer.whatsapp,
+          message: "No pudimos validar tu check-in. Por favor, acércate a la caja. ✂️",
+        });
+      } catch (error) {
+        console.error("[Reject API] Error enviando WhatsApp en segundo plano:", error);
+      }
     });
 
     return NextResponse.json({

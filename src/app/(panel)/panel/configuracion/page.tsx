@@ -1,40 +1,13 @@
-import { verifySession } from "@/lib/dal";
-import { prisma } from "@/lib/prisma";
-import { isPremiumBarbershop } from "@/lib/plan-guard";
 import ConfigForm from "@/components/panel/ConfigForm";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { getPanelContext } from "@/lib/panel-context";
 import { redirect } from "next/navigation";
 
 export default async function ConfiguracionPage() {
-  const session = await verifySession();
-  const barbershopId = session.barbershopId;
-
-  if (!barbershopId) {
-    redirect("/login");
-  }
-
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-    select: {
-      riskThresholdNormal: true,
-      riskThresholdAt: true,
-      loyaltyMode: true,
-      visitDurationMin: true,
-      businessInfo: true,
-      requiredCuts: true,
-      vertical: true,
-      customTerms: true,
-      loyaltyTiers: true,
-      allowTransfers: true,
-    },
-  });
+  const { barbershop, terms, isPremium } = await getPanelContext();
 
   if (!barbershop) {
     redirect("/login");
   }
-
-  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
-  const isPremium = await isPremiumBarbershop(barbershopId);
 
   return (
     <div className="space-y-8">

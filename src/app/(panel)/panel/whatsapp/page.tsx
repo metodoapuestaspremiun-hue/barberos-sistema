@@ -1,42 +1,14 @@
-import { verifySession } from "@/lib/dal";
-import { prisma } from "@/lib/prisma";
-import { isPremiumBarbershop } from "@/lib/plan-guard";
 import { redirect } from "next/navigation";
 import WhatsAppContent from "@/components/panel/WhatsAppContent";
 import ConfigTabs from "@/components/panel/ConfigTabs";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { getPanelContext } from "@/lib/panel-context";
 
 export default async function WhatsAppPage() {
-  const session = await verifySession();
-  const barbershopId = session.barbershopId;
-
-  if (!barbershopId) {
-    redirect("/login");
-  }
-
-  const isPremium = await isPremiumBarbershop(barbershopId);
-
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-    select: {
-      riskThresholdNormal: true,
-      riskThresholdAt: true,
-      loyaltyMode: true,
-      visitDurationMin: true,
-      businessInfo: true,
-      requiredCuts: true,
-      vertical: true,
-      customTerms: true,
-      loyaltyTiers: true,
-      allowTransfers: true,
-    },
-  });
+  const { barbershop, isPremium, terms } = await getPanelContext();
 
   if (!barbershop) {
     redirect("/login");
   }
-
-  const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
 
   // PREMIUM: cargar datos de configuración para las tabs
   if (isPremium) {

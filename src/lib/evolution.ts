@@ -164,10 +164,29 @@ export async function getFreshQR(instanceName: string): Promise<{ qrcode?: strin
   return { success: false };
 }
 
+const instanceDetailsCache = new Map<
+  string,
+  { state: string; ownerPhone: string | null; expiresAt: number }
+>();
+const INSTANCE_DETAILS_CACHE_MS = 8000;
+
 /**
- * Obtiene el estado de conexión y el número conectado (ownerJid) de la instancia
+ * Obtiene el estado de conexión y el número conectado (ownerJid) de la instancia.
+ * Cachea por unos segundos para evitar llamadas repetidas al refrescar el panel.
  */
-export async function getEvolutionInstanceDetails(instanceName: string): Promise<{ state: string; ownerPhone: string | null }> {
+export function invalidateEvolutionInstanceDetails(instanceName: string) {
+  instanceDetailsCache.delete(instanceName);
+}
+
+export async function getEvolutionInstanceDetails(
+  instanceName: string,
+  forceRefresh = false
+): Promise<{ state: string; ownerPhone: string | null }> {
+  const cached = instanceDetailsCache.get(instanceName);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    return { state: cached.state, ownerPhone: cached.ownerPhone };
+  }
+
   try {
     const url = `${EVOLUTION_API_URL}/instance/fetchInstances?instanceName=${instanceName}`;
     const response = await axios.get(url, {
@@ -180,7 +199,12 @@ export async function getEvolutionInstanceDetails(instanceName: string): Promise
     if (inst) {
       const state = inst.connectionStatus || "DISCONNECTED";
       const ownerPhone = inst.ownerJid ? inst.ownerJid.replace(/@.*$/, "").replace(/\D/g, "") : null;
-      return { state, ownerPhone };
+      const result = { state, ownerPhone };
+      instanceDetailsCache.set(instanceName, {
+        ...result,
+        expiresAt: Date.now() + INSTANCE_DETAILS_CACHE_MS,
+      });
+      return result;
     }
     return { state: "DISCONNECTED", ownerPhone: null };
   } catch (error: any) {

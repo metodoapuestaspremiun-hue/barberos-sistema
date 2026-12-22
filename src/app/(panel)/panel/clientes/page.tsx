@@ -1,13 +1,11 @@
 // filepath: src/app/(panel)/panel/clientes/page.tsx
-import { verifySession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
-import { isPremiumBarbershop } from "@/lib/plan-guard";
+import { getPanelContext } from "@/lib/panel-context";
 import PanelHero from "@/components/redesign/PanelHero";
 import MetricTile from "@/components/redesign/MetricTile";
 import ClientesTabs from "@/components/panel/ClientesTabs";
 import ExportDataButton from "@/components/panel/ExportDataButton";
 import CustomerRegistrationQRCard from "@/components/panel/CustomerRegistrationQRCard";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
 import { resolveLoyaltyTiers } from "@/lib/loyalty";
 
 export default async function ClientesPage({
@@ -15,51 +13,73 @@ export default async function ClientesPage({
 }: {
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const session = await verifySession();
+  const { session, barbershop, isPremium, terms } = await getPanelContext();
   const barbershopId = session.barbershopId;
-  const isPremium = await isPremiumBarbershop(barbershopId);
   const { tab } = await searchParams;
 
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: barbershopId },
-  });
+  // Cargar en paralelo todo lo necesario para la pantalla de clientes
+  const [profiles, staffList, redemptions, transfers, allVisits] = await Promise.all([
+    prisma.customerProfile.findMany({
+      where: { barbershopId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        cutsCount: true,
+        createdAt: true,
+        customer: {
+          select: {
+            whatsapp: true,
+            name: true,
+            cutsCount: true,
+            sessionState: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.barberStaff.findMany({
+      where: { barbershopId },
+      select: { id: true, name: true },
+    }),
+    prisma.loyaltyRedemption.findMany({
+      where: { barbershopId },
+      select: {
+        id: true,
+        profileId: true,
+        cutsAtRedemption: true,
+        rewardThreshold: true,
+        rewardLabel: true,
+        redeemedAt: true,
+      },
+      orderBy: { redeemedAt: "desc" },
+    }),
+    prisma.cutTransfer.findMany({
+      where: { barbershopId },
+      select: {
+        id: true,
+        fromProfileId: true,
+        toProfileId: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.barberVisit.findMany({
+      where: { barbershopId },
+      select: {
+        id: true,
+        customerId: true,
+        profileId: true,
+        staffId: true,
+        status: true,
+        rating: true,
+        comment: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
-  // Obtener todos los PERFILES con datos completos
-  const profiles = await prisma.customerProfile.findMany({
-    where: { barbershopId, isActive: true },
-    include: {
-      customer: true, // Para obtener el whatsapp y cutsCount de la cuenta
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const profileIds = profiles.map((p) => p.id);
-
-  // Obtener el equipo de la barbería para mapear los nombres de los profesionales
-  const staffList = await prisma.barberStaff.findMany({
-    where: { barbershopId },
-    select: { id: true, name: true },
-  });
   const staffMap = new Map(staffList.map((s) => [s.id, s.name]));
-
-  // Obtener historial de redenciones y transferencias de la barbería
-  const redemptions = await prisma.loyaltyRedemption.findMany({
-    where: { barbershopId },
-    orderBy: { redeemedAt: "desc" },
-  });
-
-  const transfers = await prisma.cutTransfer.findMany({
-    where: { barbershopId },
-    orderBy: { createdAt: "desc" },
-  });
-
-  // Obtener todas las visitas aprobadas de la barbería
-  const allVisits = await prisma.barberVisit.findMany({
-    where: {
-      barbershopId,
-    },
-    orderBy: { createdAt: "desc" },
-  });
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -182,7 +202,6 @@ export default async function ClientesPage({
   const recurrentProfiles = enrichedProfiles.filter((p) => p.isRecurrent).length;
   const newThisMonth = enrichedProfiles.filter((p) => p.isNewThisMonth).length;
 
-  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
   const accentOv = isGabinete || terms.hasCustomAccent ? terms.accentColor : undefined;
 

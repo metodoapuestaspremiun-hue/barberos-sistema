@@ -1,13 +1,10 @@
 import { redirect } from "next/navigation";
 import { deleteSession } from "@/lib/session";
-import { verifySession } from "@/lib/dal";
-import { isPremiumBarbershop } from "@/lib/plan-guard";
-import { prisma } from "@/lib/prisma";
+import { getPanelContext } from "@/lib/panel-context";
 import PanelNav from "@/components/panel/PanelNav";
 import DirectorChatWidget from "@/components/panel/DirectorChatWidget";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import BarberMusicPlayer from "@/components/panel/music/BarberMusicPlayer";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 async function logout() {
   "use server";
@@ -20,16 +17,9 @@ export default async function PanelLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await verifySession();
-  const isPremium = await isPremiumBarbershop(session.barbershopId);
-
-  const barbershop = await prisma.barbershop.findUnique({
-    where: { id: session.barbershopId },
-    select: { vertical: true, customTerms: true },
-  });
+  const { barbershop, isPremium, terms } = await getPanelContext();
 
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
-  const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
 
   return (
     <AudioPlayerProvider>
