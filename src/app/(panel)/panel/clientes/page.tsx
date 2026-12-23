@@ -5,7 +5,6 @@ import PanelHero from "@/components/redesign/PanelHero";
 import MetricTile from "@/components/redesign/MetricTile";
 import ClientesTabs from "@/components/panel/ClientesTabs";
 import ExportDataButton from "@/components/panel/ExportDataButton";
-import CustomerRegistrationQRCard from "@/components/panel/CustomerRegistrationQRCard";
 import { resolveLoyaltyTiers } from "@/lib/loyalty";
 import { ensureDefaultService, getActiveServices } from "@/lib/services";
 
@@ -293,14 +292,6 @@ export default async function ClientesPage({
           accent="green"
         />
       </div>
-
-      {/* TARJETA QR DE REGISTRO DE CLIENTES */}
-      <CustomerRegistrationQRCard
-        barbershopId={barbershopId}
-        barbershopName={barbershop?.name || "Tu Negocio"}
-        vertical={barbershop?.vertical}
-        customTerms={barbershop?.customTerms}
-      />
 
       {/* TABS DE CLIENTES */}
       <ClientesTabs
