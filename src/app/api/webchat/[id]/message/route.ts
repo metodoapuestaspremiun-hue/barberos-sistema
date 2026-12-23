@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyWebChatToken } from "@/lib/webchat-token";
 import { processCustomerReply } from "@/lib/checkin-flow";
+import { getWebChatState } from "@/lib/webchat-state";
 
 export async function POST(
   request: NextRequest,
@@ -47,15 +48,13 @@ export async function POST(
       messageText,
     });
 
-    const updated = await prisma.barberCustomer.findUnique({
-      where: { id: customer.id },
-      select: { sessionState: true },
-    });
+    const state = await getWebChatState(barbershopId, customer.id);
 
     return NextResponse.json({
       success: true,
       replies: reply ? [reply] : [],
-      sessionState: updated?.sessionState || customer.sessionState,
+      sessionState: state?.sessionState || customer.sessionState,
+      state,
     });
   } catch (error) {
     console.error("[POST /api/webchat/:id/message] Error:", error);

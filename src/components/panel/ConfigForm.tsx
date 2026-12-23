@@ -434,9 +434,9 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
             Servicios del Negocio
           </h2>
           <p className="text-sm text-[#a89e90] font-sans">
-            Por defecto cada negocio tiene 1 servicio. Si deseas que tus clientes acumulen
-            por separado (ej. &quot;Lavado de carro&quot; y &quot;Cambio de aceite&quot;), agrega
-            más servicios con su propia meta. Al aprobar un check-in, el personal elige el
+            Tu negocio parte con 1 servicio por defecto. Puedes agregar más si ofreces
+            varios y definir la meta de cada uno. El contador de fidelidad se lleva por
+            separado para cada servicio. Al aprobar un check-in, el personal elige el
             servicio realizado.
           </p>
         </div>
@@ -462,7 +462,7 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
                     )
                   )
                 }
-                placeholder="Ej: Corte de cabello / Lavado de carro"
+                placeholder="Nombre del servicio"
                 aria-label={`Nombre del servicio ${index + 1}`}
                 className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2.5 font-sans text-sm focus:outline-none focus:ring-2 focus:ring-[#d97644]"
               />

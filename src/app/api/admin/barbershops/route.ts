@@ -26,6 +26,7 @@ const ServiceInputSchema = z.object({
 const CreateBarbershopSchema = z.object({
   name: z.string().min(1),
   whatsappNumber: z.string().min(1),
+  logoUrl: z.string().max(6_000_000).nullable().optional(),
   requiredCuts: z.number().default(5),
   googleMapsUrl: z.string().optional(),
   salesAgent: z.string().optional(),
@@ -156,6 +157,7 @@ export async function POST(request: NextRequest) {
       data: {
         name: data.name,
         whatsappNumber: whatsapp,
+        logoUrl: data.logoUrl || null,
         evolutionInstance: evolutionInstanceName,
         evolutionApiKey: "", // Se usará la global por defecto
         requiredCuts: effectiveRequiredCuts,
@@ -268,6 +270,7 @@ const UpdateBarbershopSchema = z.object({
   planType: z.enum(["PRO", "PREMIUM"]).optional(),
   name: z.string().min(1).optional(),
   whatsappNumber: z.string().min(1).optional(),
+  logoUrl: z.string().max(6_000_000).nullable().optional(),
   requiredCuts: z.number().optional(),
   googleMapsUrl: z.string().nullable().optional(),
   ownerPhone: z.string().nullable().optional(),
@@ -292,7 +295,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Datos inválidos", details: parsed.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const { barbershopId, planStatus, planType, name, whatsappNumber, requiredCuts, googleMapsUrl, salesAgent, vertical, createdAt, trialEndsAt, services } = parsed.data;
+    const { barbershopId, planStatus, planType, name, whatsappNumber, logoUrl, requiredCuts, googleMapsUrl, salesAgent, vertical, createdAt, trialEndsAt, services } = parsed.data;
 
     let normalizedServices:
       | { id?: string; name: string; requiredCuts: number }[]
@@ -329,6 +332,7 @@ export async function PATCH(request: NextRequest) {
     if (planStatus !== undefined) updateData.planStatus = planStatus;
     if (planType !== undefined) updateData.planType = planType;
     if (name !== undefined) updateData.name = name;
+    if (logoUrl !== undefined) updateData.logoUrl = logoUrl;
     if (requiredCuts !== undefined) updateData.requiredCuts = requiredCuts;
     if (googleMapsUrl !== undefined) updateData.googleMapsUrl = googleMapsUrl;
     if (salesAgent !== undefined) updateData.salesAgent = salesAgent;

@@ -15,6 +15,7 @@ interface AdminService {
 interface Barbershop {
   id: string;
   name: string;
+  logoUrl?: string | null;
   whatsappNumber: string;
   evolutionInstance: string;
   planStatus: string;
@@ -101,6 +102,7 @@ export default function AdminDashboard() {
 
   // Formulario de creación
   const [name, setName] = useState("");
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [requiredCuts, setRequiredCuts] = useState(5);
   const [googleMapsUrl, setGoogleMapsUrl] = useState("");
@@ -124,6 +126,7 @@ export default function AdminDashboard() {
   // Estado para la barbería en edición
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
+  const [editLogoUrl, setEditLogoUrl] = useState<string | null>(null);
   const [editWhatsappNumber, setEditWhatsappNumber] = useState("");
   const [editRequiredCuts, setEditRequiredCuts] = useState(5);
   const [editGoogleMapsUrl, setEditGoogleMapsUrl] = useState("");
@@ -252,6 +255,26 @@ export default function AdminDashboard() {
     fetchBarbershops(adminSecret);
   };
 
+  const handleLogoFile = (
+    event: React.ChangeEvent<HTMLInputElement>,
+    setter: (value: string | null) => void
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      alert("Selecciona una imagen (PNG, JPG, WEBP...).");
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      alert("La imagen es demasiado grande. Selecciona una menor a 3MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setter(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -283,6 +306,7 @@ export default function AdminDashboard() {
         },
         body: JSON.stringify({
           name,
+          logoUrl,
           whatsappNumber,
           requiredCuts: Number(requiredCuts),
           googleMapsUrl,
@@ -303,6 +327,7 @@ export default function AdminDashboard() {
 
         // Limpiar form y refrescar lista
         setName("");
+        setLogoUrl(null);
         setWhatsappNumber("");
         setGoogleMapsUrl("");
         setOwnerPhone("");
@@ -398,6 +423,7 @@ export default function AdminDashboard() {
   const handleStartEdit = (shop: Barbershop) => {
     setEditingId(shop.id);
     setEditName(shop.name);
+    setEditLogoUrl(shop.logoUrl || null);
     setEditWhatsappNumber(shop.whatsappNumber);
     setEditRequiredCuts(shop.requiredCuts);
     setEditGoogleMapsUrl(shop.googleMapsUrl || "");
@@ -466,6 +492,7 @@ export default function AdminDashboard() {
         body: JSON.stringify({
           barbershopId,
           name: editName,
+          logoUrl: editLogoUrl,
           whatsappNumber: editWhatsappNumber,
           requiredCuts: Number(editRequiredCuts),
           googleMapsUrl: editGoogleMapsUrl.trim() || null,
@@ -631,6 +658,46 @@ export default function AdminDashboard() {
                 />
               </div>
 
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-full bg-[#0a0807] border border-[#2a2520] overflow-hidden flex items-center justify-center shrink-0">
+                  {logoUrl ? (
+                    <img src={logoUrl} alt="Logo del negocio" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-xl text-[#5c554c]">✂️</span>
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5">
+                  <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c]">
+                    Logo del Negocio (Opcional)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="admin-create-logo"
+                      className="cursor-pointer px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider bg-[#2a2520] text-[#f3ece1] hover:bg-[#3a3530] transition-colors"
+                    >
+                      {logoUrl ? "Cambiar logo" : "Subir logo"}
+                    </label>
+                    <input
+                      id="admin-create-logo"
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleLogoFile(e, setLogoUrl)}
+                      className="hidden"
+                    />
+                    {logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setLogoUrl(null)}
+                        className="px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-red-400 hover:text-red-300 border border-[#2a2520]"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                  <p className="font-mono text-[9px] text-[#5c554c]">PNG/JPG máx. 3MB · se muestra en el chat web</p>
+                </div>
+              </div>
+
               <div>
                 <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c] mb-1">
                   WhatsApp (con prefijo país)
@@ -661,7 +728,7 @@ export default function AdminDashboard() {
 
               <div className="space-y-2">
                 <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c]">
-                  Servicios del Negocio (1 por defecto · agregra más si ofrece varios)
+                  Servicios del Negocio (1 por defecto · agrega más si ofrece varios)
                 </label>
                 {createServices.map((svc, index) => (
                   <div
@@ -683,7 +750,7 @@ export default function AdminDashboard() {
                           )
                         )
                       }
-                      placeholder="Ej: Lavado de carro / Cambio de aceite"
+                      placeholder="Nombre del servicio"
                       aria-label={`Servicio ${index + 1}`}
                       className="w-full px-2 py-1.5 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                     />
@@ -946,6 +1013,40 @@ export default function AdminDashboard() {
                                     onChange={(e) => setEditName(e.target.value)}
                                     className="w-full px-2 py-1 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                                   />
+                                </div>
+                                <div className="sm:col-span-2 flex items-center gap-3">
+                                  <div className="w-12 h-12 rounded-full bg-[#131110] border border-[#2a2520] overflow-hidden flex items-center justify-center shrink-0">
+                                    {editLogoUrl ? (
+                                      <img src={editLogoUrl} alt="Logo del negocio" className="w-full h-full object-cover" />
+                                    ) : (
+                                      <span className="text-lg text-[#5c554c]">✂️</span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <label
+                                      htmlFor={`admin-edit-logo-${shop.id}`}
+                                      className="cursor-pointer px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider bg-[#2a2520] text-[#f3ece1] hover:bg-[#3a3530] transition-colors"
+                                    >
+                                      {editLogoUrl ? "Cambiar logo" : "Subir logo"}
+                                    </label>
+                                    <input
+                                      id={`admin-edit-logo-${shop.id}`}
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={(e) => handleLogoFile(e, setEditLogoUrl)}
+                                      className="hidden"
+                                    />
+                                    {editLogoUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditLogoUrl(null)}
+                                        className="px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-red-400 hover:text-red-300 border border-[#2a2520]"
+                                      >
+                                        Quitar
+                                      </button>
+                                    )}
+                                    <span className="font-mono text-[9px] text-[#5c554c]">Logo del negocio · máx. 3MB</span>
+                                  </div>
                                 </div>
                                 <div>
                                   <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">WhatsApp</label>

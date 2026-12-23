@@ -62,10 +62,13 @@ export async function POST(
       explicitStaffId: staff?.id || null,
     });
 
+    // En web no mostramos el "Avisándole a tu barbero..." (mensaje largo):
+    // el dashboard ya recibe la solicitud y el chat muestra el código enviado.
+    void reply;
+
     return NextResponse.json({
       success: true,
       userMessage: messageText,
-      reply,
       visitId,
       customer: {
         name:

@@ -112,9 +112,9 @@ export default function ServicesManager({ vertical, customTerms }: ServicesManag
           Servicios del Negocio
         </h2>
         <p className="text-sm text-[#a89e90] font-sans">
-          Por defecto tu negocio tiene 1 servicio. Agrega más si ofreces varios
-          (ej. &quot;Lavado de carro&quot; y &quot;Cambio de aceite&quot;) y define la meta
-          de cada uno. El contador de fidelidad se lleva por separado por servicio.
+          Tu negocio parte con 1 servicio por defecto. Puedes agregar todos los que
+          necesites y definir la meta de cada uno. El contador de fidelidad se lleva
+          por separado para cada servicio.
         </p>
       </div>
 

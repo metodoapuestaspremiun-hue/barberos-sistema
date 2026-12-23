@@ -41,6 +41,7 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
     select: {
       id: true,
       name: true,
+      logoUrl: true,
       currentBoxCode: true,
       whatsappConnected: true,
       whatsappNumber: true,
@@ -89,6 +90,7 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
     <WebChat
       barbershopId={barbershop.id}
       barbershopName={barbershop.name}
+      barbershopLogoUrl={barbershop.logoUrl || null}
       staffId={staffId}
       rewardUnitSingular={terms.rewardUnitSingular}
       rewardUnitPlural={terms.rewardUnitPlural}

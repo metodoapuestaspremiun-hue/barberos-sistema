@@ -13,6 +13,7 @@ datasource db {
 model Barbershop {
   id                String         @id @default(cuid())
   name              String
+  logoUrl           String?        @db.LongText // Logo del negocio (data URL o URL) para el chat web
   whatsappNumber    String         @unique
   evolutionInstance String
   evolutionApiKey   String         @default("") // Se puede usar la global
