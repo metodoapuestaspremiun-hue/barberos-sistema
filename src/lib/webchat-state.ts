@@ -75,21 +75,47 @@ export async function getWebChatState(
   barbershopId: string,
   customerId: string
 ): Promise<WebChatState | null> {
-  const customer = await prisma.barberCustomer.findFirst({
-    where: { id: customerId, barbershopId },
-    include: { profiles: true },
-  });
-  if (!customer) return null;
+  // Todas las lecturas son independientes: se lanzan en paralelo para minimizar
+  // la latencia contra la base de datos remota (1 sola ronda de red).
+  const [
+    customer,
+    visit,
+    barbershop,
+    staffMembers,
+    activeServices,
+    allProgress,
+  ] = await Promise.all([
+    prisma.barberCustomer.findFirst({
+      where: { id: customerId, barbershopId },
+      include: { profiles: true },
+    }),
+    prisma.barberVisit.findFirst({
+      where: { customerId, barbershopId },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.barbershop.findUnique({ where: { id: barbershopId } }),
+    prisma.barberStaff.findMany({
+      where: { barbershopId },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, role: true, photoUrl: true },
+    }),
+    prisma.barberService.findMany({
+      where: { barbershopId, isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, requiredCuts: true },
+    }),
+    prisma.customerServiceProgress.findMany({
+      where: { barbershopId, customerId },
+      select: { profileId: true, serviceId: true, cutsCount: true },
+    }),
+  ]);
+
+  if (!customer || !barbershop) return null;
 
   const customerInfo = {
     name: customer.name || customer.profiles[0]?.name || "",
     whatsapp: customer.whatsapp,
   };
-
-  const visit = await prisma.barberVisit.findFirst({
-    where: { customerId: customer.id, barbershopId },
-    orderBy: { createdAt: "desc" },
-  });
 
   if (!visit) {
     return {
@@ -109,22 +135,6 @@ export async function getWebChatState(
       customer: customerInfo,
     };
   }
-
-  const [barbershop, staffMembers, activeServices] = await Promise.all([
-    prisma.barbershop.findUnique({ where: { id: barbershopId } }),
-    prisma.barberStaff.findMany({
-      where: { barbershopId },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, role: true, photoUrl: true },
-    }),
-    prisma.barberService.findMany({
-      where: { barbershopId, isActive: true },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, requiredCuts: true },
-    }),
-  ]);
-
-  if (!barbershop) return null;
 
   const reviewUrl =
     barbershop.googleMapsUrl ||
@@ -179,14 +189,11 @@ export async function getWebChatState(
 
   const serviceProgress =
     isMultiService && selectedService && visit.profileId
-      ? await prisma.customerServiceProgress.findUnique({
-          where: {
-            profileId_serviceId: {
-              profileId: visit.profileId,
-              serviceId: selectedService.id,
-            },
-          },
-        })
+      ? allProgress.find(
+          (p) =>
+            p.profileId === visit.profileId &&
+            p.serviceId === selectedService.id
+        ) || null
       : null;
 
   let total: number;
@@ -220,8 +227,10 @@ export async function getWebChatState(
   };
 
   let step: WebChatStep = "RATING";
-  if (customer.sessionState === "AWAITING_STAFF") step = "STAFF";
-  else if (customer.sessionState === "AWAITING_RATING") step = "RATING";
+  if (customer.sessionState === "AWAITING_STAFF") {
+    // Si no hay técnicos, se salta la selección y se califica directo
+    step = staffMembers.length > 0 ? "STAFF" : "RATING";
+  } else if (customer.sessionState === "AWAITING_RATING") step = "RATING";
   else if (customer.sessionState === "AWAITING_FEEDBACK") step = "FEEDBACK";
   else if (customer.sessionState === "IDLE") {
     if (visit.rating === 5) step = "REVIEW";

@@ -30,11 +30,16 @@ export async function POST(
       return NextResponse.json({ error: "Escribe un mensaje." }, { status: 400 });
     }
 
-    const [barbershop, customer] = await Promise.all([
+    const [barbershop, customer, latestVisit] = await Promise.all([
       prisma.barbershop.findUnique({ where: { id: barbershopId } }),
       prisma.barberCustomer.findFirst({
         where: { id: payload.customerId, barbershopId },
         include: { profiles: true },
+      }),
+      prisma.barberVisit.findFirst({
+        where: { customerId: payload.customerId, barbershopId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, status: true, rating: true },
       }),
     ]);
 
@@ -46,6 +51,7 @@ export async function POST(
       barbershop,
       customer,
       messageText,
+      latestVisit,
     });
 
     const state = await getWebChatState(barbershopId, customer.id);

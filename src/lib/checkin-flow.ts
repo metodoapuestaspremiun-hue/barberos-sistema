@@ -154,8 +154,9 @@ export async function processCustomerReply(params: {
   barbershop: FlowBarbershop;
   customer: FlowCustomer;
   messageText: string;
+  latestVisit?: { id: string; status: string; rating: number | null } | null;
 }): Promise<{ reply: string | null }> {
-  const { barbershop, customer, messageText } = params;
+  const { barbershop, customer, messageText, latestVisit } = params;
 
   // Máquina de estados para selección de profesional o calificaciones
   if (customer.sessionState === "AWAITING_STAFF") {
@@ -164,11 +165,24 @@ export async function processCustomerReply(params: {
         where: { barbershopId: barbershop.id },
         orderBy: { name: "asc" },
       }),
-      prisma.barberVisit.findFirst({
-        where: { customerId: customer.id },
-        orderBy: { createdAt: "desc" },
-      }),
+      latestVisit !== undefined
+        ? Promise.resolve(latestVisit)
+        : prisma.barberVisit.findFirst({
+            where: { customerId: customer.id },
+            orderBy: { createdAt: "desc" },
+          }),
     ]);
+
+    // Si el negocio ya no tiene técnicos (o quedó en AWAITING_STAFF por datos
+    // antiguos), saltar directo a la calificación sin perder la respuesta.
+    if (staffMembers.length === 0) {
+      return processCustomerReply({
+        barbershop,
+        customer: { ...customer, sessionState: "AWAITING_RATING" },
+        messageText,
+        latestVisit,
+      });
+    }
 
     let selectedStaff = null;
     const inputNumber = parseInt(messageText.trim(), 10);
@@ -209,23 +223,30 @@ export async function processCustomerReply(params: {
   }
 
   if (customer.sessionState === "AWAITING_FEEDBACK") {
-    const [lastVisit] = await Promise.all([
-      prisma.barberVisit.findFirst({
-        where: { customerId: customer.id, status: "APPROVED" },
-        orderBy: { createdAt: "desc" },
-      }),
+    const lastVisitPromise =
+      latestVisit !== undefined
+        ? Promise.resolve(
+            latestVisit && latestVisit.status === "APPROVED" ? latestVisit : null
+          )
+        : prisma.barberVisit.findFirst({
+            where: { customerId: customer.id, status: "APPROVED" },
+            orderBy: { createdAt: "desc" },
+          });
+
+    await Promise.all([
+      lastVisitPromise.then((lastVisit) =>
+        lastVisit
+          ? prisma.barberVisit.update({
+              where: { id: lastVisit.id },
+              data: { comment: messageText },
+            })
+          : null
+      ),
       prisma.barberCustomer.update({
         where: { id: customer.id },
         data: { sessionState: "IDLE" },
       }),
     ]);
-
-    if (lastVisit) {
-      await prisma.barberVisit.update({
-        where: { id: lastVisit.id },
-        data: { comment: messageText },
-      });
-    }
 
     return {
       reply:
@@ -248,22 +269,33 @@ export async function processCustomerReply(params: {
       };
     }
 
-    const lastVisit = await prisma.barberVisit.findFirst({
-      where: {
-        customerId: customer.id,
-        status: "APPROVED",
-        rating: null,
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const lastVisitPromise =
+      latestVisit !== undefined
+        ? Promise.resolve(
+            latestVisit &&
+              latestVisit.status === "APPROVED" &&
+              latestVisit.rating === null
+              ? latestVisit
+              : null
+          )
+        : prisma.barberVisit.findFirst({
+            where: {
+              customerId: customer.id,
+              status: "APPROVED",
+              rating: null,
+            },
+            orderBy: { createdAt: "desc" },
+          });
 
     await Promise.all([
-      lastVisit
-        ? prisma.barberVisit.update({
-            where: { id: lastVisit.id },
-            data: { rating },
-          })
-        : Promise.resolve(null),
+      lastVisitPromise.then((lastVisit) =>
+        lastVisit
+          ? prisma.barberVisit.update({
+              where: { id: lastVisit.id },
+              data: { rating },
+            })
+          : null
+      ),
       prisma.barberCustomer.update({
         where: { id: customer.id },
         data:
