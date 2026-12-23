@@ -221,7 +221,7 @@ export default function WebChat({
   barbershopLogoUrl,
   staffId,
 }: WebChatProps) {
-  const storageKey = `barberos:webchat:v2:${barbershopId}`;
+  const storageKey = `barberos:webchat:v3:${barbershopId}`;
 
   const [phase, setPhase] = useState<Phase>("loading");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -246,6 +246,7 @@ export default function WebChat({
   const actionBusyRef = useRef(false);
   const lastActionAtRef = useRef(0);
   const pollSeqRef = useRef(0);
+  const initialSyncDoneRef = useRef(false);
 
   const appendMessage = useCallback((role: "bot" | "user", text: string) => {
     setMessages((prev) => [...prev, makeMessage(role, text)]);
@@ -349,6 +350,32 @@ export default function WebChat({
     return () => clearTimeout(timer);
   }, [storageKey, syncPrompts]);
 
+  // Limpiar la sesión y empezar un check-in nuevo desde cero.
+  const startNewCheckIn = () => {
+    actionBusyRef.current = false;
+    pollSeqRef.current += 1;
+    initialSyncDoneRef.current = false;
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      // Ignorar
+    }
+    setToken(null);
+    setWhatsapp("");
+    setMessages([]);
+    setFlowState(null);
+    setSelectedRating(0);
+    setCommentText("");
+    setActionError(null);
+    setError(null);
+    setPhone("");
+    setPendingPhone("");
+    setNameInput("");
+    setBusy(false);
+    setActionBusy(false);
+    setPhase("phone");
+  };
+
   // Persistir la conversación solo mientras el flujo sigue en curso.
   // Al completarlo se limpia: el próximo escaneo del QR inicia de cero.
   useEffect(() => {
@@ -400,6 +427,7 @@ export default function WebChat({
         throw new Error(data.error || "No se pudo registrar tu check-in.");
       }
 
+      initialSyncDoneRef.current = true;
       setToken(sessionToken);
       setMessages((prev) => [
         ...prev,
@@ -540,6 +568,16 @@ export default function WebChat({
         // Reintentar después si sigue PENDING
       }
     };
+
+    // Al abrir/restaurar el chat, sincronizar SIEMPRE 1 vez con el servidor
+    // para recuperar sesiones que quedaron en un estado viejo o atascado.
+    if (!initialSyncDoneRef.current) {
+      initialSyncDoneRef.current = true;
+      fetchFullState();
+      return () => {
+        cancelled = true;
+      };
+    }
 
     if (!flowState) {
       fetchFullState();
@@ -831,6 +869,16 @@ export default function WebChat({
                 <span className="truncate">{statusLabel}</span>
               </p>
             </div>
+            <button
+              type="button"
+              onClick={startNewCheckIn}
+              disabled={actionBusy}
+              aria-label="Iniciar nuevo check-in"
+              title="Iniciar nuevo check-in"
+              className="shrink-0 min-h-11 px-3 rounded-xl border border-[#2a2520] bg-[#0a0807] text-[11px] font-mono uppercase tracking-wider text-[#a8a29e] hover:text-[#f3ece1] hover:border-[#d97644] focus:outline-none focus:ring-2 focus:ring-[#d97644] disabled:opacity-50 transition-colors"
+            >
+              ↻ Nuevo
+            </button>
           </div>
 
           {flowState?.progress && (() => {
@@ -890,6 +938,20 @@ export default function WebChat({
 
                     {active && kind === "staff" && flowState && (
                       <div className="mt-3 space-y-2">
+                        {flowState.staffOptions.length === 0 && (
+                          <div className="space-y-2">
+                            <p className="text-xs text-[#a8a29e]">
+                              No se pudieron cargar los técnicos.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => window.location.reload()}
+                              className="w-full min-h-11 rounded-xl border border-[#2a2520] bg-[#0a0807] text-xs font-mono uppercase tracking-wider text-[#f3ece1] hover:border-[#d97644]"
+                            >
+                              Reintentar
+                            </button>
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-2">
                           {flowState.staffOptions.map((staff) => (
                             <button
