@@ -2,17 +2,17 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendWhatsAppMessage } from "@/lib/evolution";
-import { getProgressBar } from "@/lib/progress";
-import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { buildApprovalMessage } from "@/lib/visit-messages";
 import {
-  buildCustomLoyaltyVisitMessage,
-  parseLoyaltyTiers,
-  resolveLoyaltyTiers,
-} from "@/lib/loyalty";
+  ensureDefaultService,
+  getActiveServices,
+  incrementServiceProgress,
+} from "@/lib/services";
 
 const ApproveSchema = z.object({
   visitId: z.string().min(1, "visitId es requerido"),
   staffId: z.string().optional(),
+  serviceId: z.string().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -94,13 +94,45 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Barbería no encontrada" }, { status: 404 });
     }
 
+    // Servicios activos del negocio (garantiza 1 por defecto en negocios legacy)
+    let services = await getActiveServices(barbershopId);
+    if (services.length === 0) {
+      await ensureDefaultService(barbershopId);
+      services = await getActiveServices(barbershopId);
+    }
+
+    const requestedServiceId = parsed.data.serviceId || visit.serviceId || null;
+    if (parsed.data.serviceId && !services.some((s) => s.id === parsed.data.serviceId)) {
+      return NextResponse.json(
+        { success: false, error: "Servicio no válido para este negocio" },
+        { status: 400 }
+      );
+    }
+
+    let selectedService = requestedServiceId
+      ? services.find((s) => s.id === requestedServiceId) || null
+      : null;
+    if (!selectedService && services.length === 1) {
+      selectedService = services[0];
+    }
+    if (!selectedService) {
+      return NextResponse.json(
+        { success: false, error: "Selecciona el servicio realizado" },
+        { status: 400 }
+      );
+    }
+
+    const isMultiService = services.length > 1;
+    const profileIdForProgress = visit.profileId || customer.activeProfileId || null;
+    const effectiveStaffId = staffId ?? visit.staffId ?? null;
+
     // Si la visita ya tiene staffId (del QR individual del barbero), saltar pregunta de selección
-    const alreadyHasStaff = !!(staffId || visit.staffId);
+    const alreadyHasStaff = !!effectiveStaffId;
     const hasStaffOptions = staffMembers.length > 0 && !alreadyHasStaff;
     const nextState = hasStaffOptions ? "AWAITING_STAFF" : "AWAITING_RATING";
 
-    // Actualizar visita, cliente y perfil en paralelo
-    const [updatedCustomer, updatedProfile] = await Promise.all([
+    // Actualizar visita, cliente, perfil y progreso por servicio en paralelo
+    const [updatedCustomer, updatedProfile, , updatedServiceProgress] = await Promise.all([
       prisma.barberCustomer.update({
         where: { id: customer.id },
         data: {
@@ -109,9 +141,9 @@ export async function POST(request: NextRequest) {
           sessionState: nextState,
         },
       }),
-      visit.profileId
+      profileIdForProgress
         ? prisma.customerProfile.update({
-            where: { id: visit.profileId },
+            where: { id: profileIdForProgress },
             data: { cutsCount: { increment: 1 } },
           })
         : Promise.resolve(null),
@@ -119,76 +151,62 @@ export async function POST(request: NextRequest) {
         where: { id: visitId },
         data: {
           status: "APPROVED",
-          staffId: staffId ?? visit.staffId ?? null,
+          staffId: effectiveStaffId,
+          serviceId: selectedService.id,
+          ...(profileIdForProgress && !visit.profileId
+            ? { profileId: profileIdForProgress }
+            : {}),
         },
       }),
+      profileIdForProgress
+        ? incrementServiceProgress({
+            barbershopId,
+            customerId: customer.id,
+            profileId: profileIdForProgress,
+            serviceId: selectedService.id,
+          })
+        : Promise.resolve(null),
     ]);
 
-    // Construir mensaje de WhatsApp
-    const requiredCuts = barbershop.requiredCuts;
-    const activeCutsCount =
-      barbershop.loyaltyMode === "BY_ACCOUNT"
-        ? updatedCustomer.cutsCount
-        : (updatedProfile?.cutsCount ?? updatedCustomer.cutsCount);
-
-    let message = "";
-    if (parseLoyaltyTiers(barbershop.loyaltyTiers) || barbershop.customTerms) {
-      const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
-      const tiers = resolveLoyaltyTiers(barbershop);
-      message = `${buildCustomLoyaltyVisitMessage({
-        terms,
-        tiers,
-        cutsCount: activeCutsCount,
-        approved: true,
-      })}\n\n📌 *Asegúrate de guardarnos en tus contactos para que tus ${terms.rewardUnitPlural} se registren correctamente.*`;
-    } else {
-      const cutsInCurrentCycle = updatedCustomer.cutsCount % requiredCuts === 0 && updatedCustomer.cutsCount > 0
-        ? requiredCuts
-        : updatedCustomer.cutsCount % requiredCuts;
-
-      const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts);
-      const remaining = requiredCuts - cutsInCurrentCycle;
-
-      if (cutsInCurrentCycle >= requiredCuts) {
-        message = `✂️ ¡Tu check-in ha sido aprobado!\n\nTu progreso: ${progressBar}\n\n🎉 ¡FELICIDADES! Has completado tus cortes y ganado tu RECOMPENSA GRATUITA. 🎁\n\n📌 *Reclama tu premio directamente en caja en tu próxima visita.* ¡Comparte la experiencia con tus amigos y recomendados para que ellos también aprovechen sus recompensas!\n\n📌 *Asegúrate de guardarnos en tus contactos para que tus cortes se registren correctamente.*`;
-      } else {
-        message = `✂️ ¡Tu check-in ha sido aprobado!\n\nTu progreso: ${progressBar}\n\n¡Te faltan ${remaining} cortes para tu premio!\n\n📌 *Asegúrate de guardarnos en tus contactos para que tus cortes se registren correctamente.*`;
-      }
-    }
-
-    if (hasStaffOptions) {
-      const optionsText = staffMembers
-        .map((s, idx) => `${idx + 1}. ${s.name}`)
-        .join("\n");
-      message += `\n\nAntes de finalizar, ¿quién te atendió hoy?\n\n${optionsText}\n\nResponde con el nombre o número.`;
-    } else {
-      // Personalizar con el nombre del barbero si ya fue pre-asignado (QR individual)
-      const effectiveStaffId = staffId || visit.staffId;
-      const assignedStaff = effectiveStaffId
-        ? staffMembers.find((s) => s.id === effectiveStaffId)
-        : null;
-      message += assignedStaff
-        ? `\n\nPor último, del 1 al 5, ¿cómo calificas tu servicio con ${assignedStaff.name} hoy? ⭐`
-        : `\n\nPor favor, responde del 1 al 5 para calificar la atención de hoy.`;
-    }
-
-    // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación
-    after(async () => {
-      try {
-        await sendWhatsAppMessage({
-          instance: barbershop.evolutionInstance,
-          apiKey: barbershop.evolutionApiKey,
-          to: customer.whatsapp,
-          message,
-        });
-      } catch (error) {
-        console.error("[Approve API] Error enviando WhatsApp en segundo plano:", error);
-      }
+    // Construir mensaje de aprobación (compartido con el chat web)
+    const message = buildApprovalMessage({
+      barbershop,
+      customer: updatedCustomer,
+      profile: updatedProfile,
+      staffMembers,
+      staffId: effectiveStaffId,
+      service: isMultiService
+        ? {
+            id: selectedService.id,
+            name: selectedService.name,
+            requiredCuts: selectedService.requiredCuts,
+            cutsCount: updatedServiceProgress?.cutsCount ?? 0,
+            isMultiService: true,
+          }
+        : null,
     });
+
+    // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación.
+    // En check-ins WEB el mensaje se entrega por el polling del chat web, no por WhatsApp.
+    if (visit.checkinMethod !== "WEB") {
+      after(async () => {
+        try {
+          await sendWhatsAppMessage({
+            instance: barbershop.evolutionInstance,
+            apiKey: barbershop.evolutionApiKey,
+            to: customer.whatsapp,
+            message,
+          });
+        } catch (error) {
+          console.error("[Approve API] Error enviando WhatsApp en segundo plano:", error);
+        }
+      });
+    }
 
     return NextResponse.json({
       success: true,
       cutsCount: updatedCustomer.cutsCount,
+      serviceId: selectedService.id,
     });
   } catch (error) {
     console.error("[Approve API] Error:", error);

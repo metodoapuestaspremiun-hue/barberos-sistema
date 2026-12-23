@@ -9,6 +9,12 @@ interface StaffMember {
   role?: string;
 }
 
+interface ServiceOption {
+  id: string;
+  name: string;
+  requiredCuts: number;
+}
+
 interface RegisterVisitModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -32,6 +38,9 @@ export default function RegisterVisitModal({
   const [staffId, setStaffId] = useState("");
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
+  const [services, setServices] = useState<ServiceOption[]>([]);
+  const [serviceId, setServiceId] = useState("");
+  const [loadingServices, setLoadingServices] = useState(false);
   const [isCF, setIsCF] = useState(false);
 
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
@@ -63,6 +72,31 @@ export default function RegisterVisitModal({
     loadStaff();
   }, [isOpen, barbershopId]);
 
+  // Cargar servicios activos al abrir el modal
+  useEffect(() => {
+    if (!isOpen || !barbershopId) return;
+
+    async function loadServices() {
+      setLoadingServices(true);
+      try {
+        const res = await fetch("/api/barbershop/services", { cache: "no-store" });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.services)) {
+          setServices(data.services);
+          if (data.services.length === 1) {
+            setServiceId(data.services[0].id);
+          }
+        }
+      } catch (err) {
+        console.error("[RegisterVisitModal] Error cargando servicios:", err);
+      } finally {
+        setLoadingServices(false);
+      }
+    }
+
+    loadServices();
+  }, [isOpen, barbershopId]);
+
   if (!isOpen) return null;
 
   const handleSetCF = () => {
@@ -74,9 +108,15 @@ export default function RegisterVisitModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!staffId) {
+    if (staffList.length > 0 && !staffId) {
       setStatus("error");
       setMessage(`⚠️ Debes seleccionar un ${terms.staffSingular.toLowerCase()} para registrar el ${unitSingular}.`);
+      return;
+    }
+
+    if (services.length > 1 && !serviceId) {
+      setStatus("error");
+      setMessage("⚠️ Debes seleccionar el servicio realizado.");
       return;
     }
 
@@ -97,7 +137,8 @@ export default function RegisterVisitModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           barbershopId,
-          staffId,
+          staffId: staffId || undefined,
+          serviceId: serviceId || undefined,
           customerWhatsapp: isAnonymousVisit ? undefined : phone.trim(),
           customerName: name.trim() || undefined,
           checkinMethod: isAnonymousVisit ? "BARBER_ASSISTED_ANONYMOUS" : "BARBER_ASSISTED_KNOWN",
@@ -131,6 +172,7 @@ export default function RegisterVisitModal({
       setPhone("");
       setName("");
       setStaffId("");
+      setServiceId(services.length === 1 ? services[0].id : "");
       setIsCF(false);
       setStatus("idle");
       setMessage("");
@@ -182,8 +224,8 @@ export default function RegisterVisitModal({
                 Cargando {terms.staffTitle.toLowerCase()}...
               </div>
             ) : staffList.length === 0 ? (
-              <div className="p-3 font-mono text-xs text-amber-400 bg-amber-950/20 border border-amber-800/50">
-                ⚠️ No hay {terms.staffTitle.toLowerCase()} registrados. Ve a la pestaña {terms.staffTitle} para agregar a tu equipo.
+              <div className="p-3 font-mono text-xs text-[#a89e90] bg-[#0a0807] border border-[#2a2520]">
+                Este negocio trabaja sin {terms.staffTitle.toLowerCase()} registrados. El servicio se registrará sin asignar equipo.
               </div>
             ) : (
               <select
@@ -202,6 +244,40 @@ export default function RegisterVisitModal({
               </select>
             )}
           </div>
+
+          {/* 1.5 SELECCIÓN DE SERVICIO (SOLO SI EL NEGOCIO TIENE 2+ SERVICIOS) */}
+          {services.length > 1 && (
+            <div>
+              <label
+                htmlFor="visit-service"
+                style={{ color: terms.accentColor }}
+                className="block font-mono text-xs tracking-[0.2em] uppercase mb-2 font-medium"
+              >
+                Servicio realizado <span className="text-red-400">*</span>
+              </label>
+              {loadingServices ? (
+                <div className="p-3 font-mono text-xs text-[#5c554c] bg-[#0a0807] border border-[#2a2520] animate-pulse">
+                  Cargando servicios...
+                </div>
+              ) : (
+                <select
+                  id="visit-service"
+                  value={serviceId}
+                  onChange={(e) => setServiceId(e.target.value)}
+                  className="w-full py-3 px-4 font-mono text-sm bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644] transition-colors"
+                  disabled={status === "loading"}
+                  required
+                >
+                  <option value="">-- Selecciona el servicio --</option>
+                  {services.map((svc) => (
+                    <option key={svc.id} value={svc.id}>
+                      {svc.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
 
           {/* 2. BOTÓN RÁPIDO CONSUMIDOR FINAL */}
           <div className="p-4 bg-[#0a0807] border border-[#2a2520] space-y-2">

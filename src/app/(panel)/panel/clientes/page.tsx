@@ -7,6 +7,7 @@ import ClientesTabs from "@/components/panel/ClientesTabs";
 import ExportDataButton from "@/components/panel/ExportDataButton";
 import CustomerRegistrationQRCard from "@/components/panel/CustomerRegistrationQRCard";
 import { resolveLoyaltyTiers } from "@/lib/loyalty";
+import { ensureDefaultService, getActiveServices } from "@/lib/services";
 
 export default async function ClientesPage({
   searchParams,
@@ -18,7 +19,7 @@ export default async function ClientesPage({
   const { tab } = await searchParams;
 
   // Cargar en paralelo todo lo necesario para la pantalla de clientes
-  const [profiles, staffList, redemptions, transfers, allVisits] = await Promise.all([
+  const [profiles, staffList, redemptions, transfers, allVisits, servicesRaw, serviceProgress] = await Promise.all([
     prisma.customerProfile.findMany({
       where: { barbershopId, isActive: true },
       select: {
@@ -46,6 +47,7 @@ export default async function ClientesPage({
       select: {
         id: true,
         profileId: true,
+        serviceId: true,
         cutsAtRedemption: true,
         rewardThreshold: true,
         rewardLabel: true,
@@ -69,6 +71,7 @@ export default async function ClientesPage({
         id: true,
         customerId: true,
         profileId: true,
+        serviceId: true,
         staffId: true,
         status: true,
         rating: true,
@@ -77,9 +80,25 @@ export default async function ClientesPage({
       },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.barberService.findMany({
+      where: { barbershopId, isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: { id: true, name: true, requiredCuts: true },
+    }),
+    prisma.customerServiceProgress.findMany({
+      where: { barbershopId },
+      select: { profileId: true, serviceId: true, cutsCount: true },
+    }),
   ]);
 
+  let services = servicesRaw;
+  if (services.length === 0) {
+    await ensureDefaultService(barbershopId);
+    services = await getActiveServices(barbershopId);
+  }
+
   const staffMap = new Map(staffList.map((s) => [s.id, s.name]));
+  const serviceMap = new Map(services.map((s) => [s.id, s.name]));
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -105,10 +124,23 @@ export default async function ClientesPage({
         : profile.cutsCount;
     const isRecurrent = activeCutsCount >= 2;
 
+    const profileProgressMap = new Map(
+      serviceProgress
+        .filter((p) => p.profileId === profile.id)
+        .map((p) => [p.serviceId, p.cutsCount])
+    );
+    const profileServiceProgress = services.map((svc) => ({
+      serviceId: svc.id,
+      serviceName: svc.name,
+      requiredCuts: svc.requiredCuts,
+      cutsCount: profileProgressMap.get(svc.id) ?? 0,
+    }));
+
     const profileRedemptions = redemptions
       .filter((r) => r.profileId === profile.id)
       .map((r) => ({
         id: r.id,
+        serviceId: r.serviceId,
         cutsAtRedemption: r.cutsAtRedemption,
         rewardThreshold: r.rewardThreshold,
         rewardLabel: r.rewardLabel,
@@ -137,6 +169,7 @@ export default async function ClientesPage({
       status: v.status,
       rating: v.rating,
       comment: v.comment,
+      serviceName: v.serviceId ? serviceMap.get(v.serviceId) || null : null,
       staffName: v.staffId ? staffMap.get(v.staffId) || "Profesional no encontrado" : null,
     }));
 
@@ -153,6 +186,7 @@ export default async function ClientesPage({
       isRecurrent,
       totalVisits: approvedVisits.length,
       history,
+      serviceProgress: profileServiceProgress,
       redemptions: profileRedemptions,
       transfersGiven: profileTransfersGiven,
       transfersReceived: profileTransfersReceived,
@@ -181,8 +215,10 @@ export default async function ClientesPage({
         status: v.status,
         rating: v.rating,
         comment: v.comment,
+        serviceName: v.serviceId ? serviceMap.get(v.serviceId) || null : null,
         staffName: v.staffId ? staffMap.get(v.staffId) || "Sin asignar" : "Sin asignar",
       })),
+      serviceProgress: [],
       redemptions: [],
       transfersGiven: [],
       transfersReceived: [],
@@ -275,7 +311,12 @@ export default async function ClientesPage({
         vertical={barbershop?.vertical}
         customTerms={barbershop?.customTerms}
         tiers={loyaltyTiers}
-        allowTransfers={allowTransfers}
+        allowTransfers={allowTransfers && services.length <= 1}
+        services={services.map((s) => ({
+          id: s.id,
+          name: s.name,
+          requiredCuts: s.requiredCuts,
+        }))}
       />
     </div>
   );

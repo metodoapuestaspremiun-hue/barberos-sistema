@@ -51,6 +51,7 @@ model Barbershop {
 
   staff             BarberStaff[]
   customers         BarberCustomer[]
+  services          BarberService[]
   pushSubscriptions PushSubscription[]
   motorSnapshots    MotorSnapshot[]
   testExclusions    TestExclusion[]
@@ -73,6 +74,24 @@ model BarberStaff {
   role         String    @default("BARBER")
   photoUrl     String?   @db.LongText
   barbershop   Barbershop @relation(fields: [barbershopId], references: [id], onDelete: Cascade)
+}
+
+// BarberService: catálogo de servicios del negocio.
+// Cada negocio arranca con 1 servicio por defecto; puede tener 2 o más.
+// Cada servicio tiene su propia meta de fidelización (requiredCuts).
+model BarberService {
+  id           String   @id @default(cuid())
+  barbershopId String
+  name         String
+  requiredCuts Int      @default(5)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  barbershop   Barbershop @relation(fields: [barbershopId], references: [id], onDelete: Cascade)
+  visits       BarberVisit[]
+  progress     CustomerServiceProgress[]
+
+  @@index([barbershopId])
 }
 
 // BarberCustomer ahora es la "Cuenta" (canal WhatsApp)
@@ -111,10 +130,30 @@ model CustomerProfile {
   createdAt      DateTime  @default(now())
   customer       BarberCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   visits         BarberVisit[]
+  serviceProgress CustomerServiceProgress[]
   motorContext   ProfileMotorContext?
 
   @@index([customerId])
   @@index([barbershopId])
+}
+
+// CustomerServiceProgress: contador de fidelidad por perfil y servicio.
+// Permite que un mismo cliente acumule por separado (ej. lavado vs cambio de aceite).
+model CustomerServiceProgress {
+  id           String    @id @default(cuid())
+  barbershopId String
+  customerId   String
+  profileId    String
+  serviceId    String
+  cutsCount    Int       @default(0)
+  lastVisitAt  DateTime?
+  profile      CustomerProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  service      BarberService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, serviceId])
+  @@index([barbershopId])
+  @@index([customerId])
+  @@index([serviceId])
 }
 
 model BarberVisit {
@@ -122,6 +161,7 @@ model BarberVisit {
   customerId    String?   // FK a BarberCustomer (cuenta) — null en visitas anónimas (CF)
   barbershopId  String    @default("") // Siempre requerido para scoping multi-tenant
   profileId     String?   // FK a CustomerProfile (persona) — null en visitas anteriores al Motor
+  serviceId     String?   // FK a BarberService (servicio realizado)
   staffId       String?
   rating        Int?
   comment       String?   @db.Text
@@ -134,10 +174,12 @@ model BarberVisit {
   visitHour     Int?      // 0-23, null si no se captura
   createdAt     DateTime  @default(now())
   profile       CustomerProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  service       BarberService? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
 
   @@index([customerId])
   @@index([barbershopId])
   @@index([profileId])
+  @@index([serviceId])
   @@index([staffId])
   @@index([status])
   @@index([createdAt])
@@ -359,6 +401,7 @@ model LoyaltyRedemption {
   barbershopId     String
   profileId        String   // Perfil que reclamó
   customerId       String   // Cuenta (BarberCustomer)
+  serviceId        String?  // Servicio cuyo contador se canjeó (multi-servicio)
   cutsAtRedemption Int      // cutsCount al momento del canje
   rewardThreshold  Int?     // Nivel reclamado (ej. 5 o 10); null en registros legacy
   rewardLabel      String?  // Nombre del beneficio reclamado

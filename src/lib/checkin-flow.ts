@@ -1,0 +1,292 @@
+import { prisma } from "@/lib/prisma";
+import { generateBoxCode } from "@/lib/boxcode";
+import { getEcuadorHour } from "@/lib/time-ec";
+import { getTenantTerms } from "@/lib/tenant-dictionary";
+import { notifyNewCheckInAfterResponse } from "@/lib/notifications";
+
+export interface FlowBarbershop {
+  id: string;
+  vertical?: string | null;
+  customTerms?: string | null;
+  currentBoxCode?: string | null;
+  evolutionInstance: string;
+  evolutionApiKey: string;
+  googleMapsUrl?: string | null;
+}
+
+export interface FlowCustomer {
+  id: string;
+  name: string | null;
+  whatsapp: string;
+  sessionState: string;
+  activeProfileId: string | null;
+  profiles: { id: string; name?: string | null }[];
+}
+
+function getCheckinIcon(vertical?: string | null) {
+  const v = (vertical || "").toUpperCase();
+  if (v === "GABINETE" || v === "SALON" || v === "ESTILISTA") return "💅";
+  if (v === "NEGOCIO") return "🏪";
+  return "✂️";
+}
+
+export function buildCheckInMessage(boxCode: string | null | undefined, staffName?: string | null) {
+  let message = `Hola, mi código de caja es ${boxCode}`;
+  if (staffName) {
+    message += `. Me atendió ${staffName}`;
+  }
+  return message;
+}
+
+/**
+ * Ejecuta el check-in de un cliente ya identificado.
+ * Es la misma lógica que usa el webhook de WhatsApp, extraída para que el
+ * chat web de respaldo produzca exactamente el mismo resultado en la DB.
+ */
+export async function performCheckIn(params: {
+  barbershop: FlowBarbershop;
+  customer: FlowCustomer;
+  messageText: string;
+  channel: "whatsapp" | "web";
+  explicitStaffId?: string | null;
+}): Promise<{ reply: string; visitId: string }> {
+  const { barbershop, customer, messageText, channel, explicitStaffId } = params;
+
+  // Resolver perfil y datos a corregir del cliente antes de lanzar consultas
+  let profileIdToUse = customer.activeProfileId;
+  if (!profileIdToUse && customer.profiles && customer.profiles.length > 0) {
+    profileIdToUse = customer.profiles[0].id;
+  }
+  const customerFixData: { sessionState?: string; activeProfileId?: string } = {};
+  if (customer.sessionState !== "IDLE") {
+    customerFixData.sessionState = "IDLE";
+  }
+  if (profileIdToUse && customer.activeProfileId !== profileIdToUse) {
+    customerFixData.activeProfileId = profileIdToUse;
+  }
+
+  // Detectar si el mensaje incluye el nombre del barbero (QR individual)
+  // Formato esperado: "...Me atendió Carlos"
+  const staffMatch = messageText.match(/atendi[oó]\s+([^.,!?]+)/i);
+  const staffLookupPromise = staffMatch
+    ? prisma.barberStaff.findMany({
+        where: { barbershopId: barbershop.id },
+      })
+    : Promise.resolve(null);
+
+  // Limpiar PENDING anterior y corregir estado del cliente en paralelo con la búsqueda de staff
+  const [, staffMembers] = await Promise.all([
+    Promise.all([
+      prisma.barberVisit.deleteMany({
+        where: {
+          customerId: customer.id,
+          status: "PENDING",
+        },
+      }),
+      Object.keys(customerFixData).length > 0
+        ? prisma.barberCustomer.update({
+            where: { id: customer.id },
+            data: customerFixData,
+          })
+        : Promise.resolve(null),
+    ]),
+    staffLookupPromise,
+  ]);
+
+  let preAssignedStaffId: string | null = explicitStaffId || null;
+  if (!preAssignedStaffId && staffMatch && staffMembers) {
+    const staffNameFromMsg = staffMatch[1].trim().replace(/[.,!?]+$/, "");
+    const matched = staffMembers.find((s) =>
+      staffNameFromMsg.toLowerCase().includes(s.name.toLowerCase())
+    );
+    if (matched) {
+      preAssignedStaffId = matched.id;
+    }
+  }
+
+  // Crear visita + regenerar código en paralelo
+  const newCode = generateBoxCode();
+  const visit = await prisma.$transaction(async (tx) => {
+    const createdVisit = await tx.barberVisit.create({
+      data: {
+        customerId: customer.id,
+        barbershopId: barbershop.id,
+        profileId: profileIdToUse,
+        status: "PENDING",
+        rating: null,
+        staffId: preAssignedStaffId,
+        checkinMethod: channel === "web" ? "WEB" : "SELF",
+        visitHour: getEcuadorHour(new Date()),
+      },
+    });
+    await tx.barbershop.update({
+      where: { id: barbershop.id },
+      data: { currentBoxCode: newCode },
+    });
+    return createdVisit;
+  });
+
+  // Notificar a los barberos suscritos (en segundo plano)
+  const customerName =
+    customer.name || customer.profiles?.[0]?.name || "Cliente Frecuente";
+  notifyNewCheckInAfterResponse({
+    barbershopId: barbershop.id,
+    customerName,
+    whatsapp: customer.whatsapp,
+    vertical: barbershop.vertical || null,
+    customTerms: barbershop.customTerms || null,
+  });
+
+  const checkinTerms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+  const checkinIcon = getCheckinIcon(barbershop.vertical);
+  const reply = `¡Gracias! Avisándole a tu ${checkinTerms.staffSingular.toLowerCase()} para registrar tu ${checkinTerms.rewardUnitSingular}. ${checkinIcon}`;
+
+  return { reply, visitId: visit.id };
+}
+
+/**
+ * Procesa una respuesta del cliente en la máquina de estados
+ * (elegir barbero / calificación / comentario).
+ * Devuelve el texto de respuesta del bot, o null si no hay nada que responder.
+ * Es la misma lógica que usa el webhook de WhatsApp.
+ */
+export async function processCustomerReply(params: {
+  barbershop: FlowBarbershop;
+  customer: FlowCustomer;
+  messageText: string;
+}): Promise<{ reply: string | null }> {
+  const { barbershop, customer, messageText } = params;
+
+  // Máquina de estados para selección de profesional o calificaciones
+  if (customer.sessionState === "AWAITING_STAFF") {
+    const [staffMembers, lastVisit] = await Promise.all([
+      prisma.barberStaff.findMany({
+        where: { barbershopId: barbershop.id },
+        orderBy: { name: "asc" },
+      }),
+      prisma.barberVisit.findFirst({
+        where: { customerId: customer.id },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    let selectedStaff = null;
+    const inputNumber = parseInt(messageText.trim(), 10);
+
+    if (!isNaN(inputNumber) && inputNumber >= 1 && inputNumber <= staffMembers.length) {
+      selectedStaff = staffMembers[inputNumber - 1];
+    } else {
+      selectedStaff = staffMembers.find((s) =>
+        messageText.toLowerCase().includes(s.name.toLowerCase())
+      );
+    }
+
+    if (!selectedStaff && staffMembers.length > 0) {
+      const optionsText = staffMembers
+        .map((s, idx) => `${idx + 1}. ${s.name}`)
+        .join("\n");
+      return {
+        reply: `Por favor, elige el número de la persona que te atendió hoy:\n\n${optionsText}`,
+      };
+    }
+
+    await Promise.all([
+      lastVisit && selectedStaff
+        ? prisma.barberVisit.update({
+            where: { id: lastVisit.id },
+            data: { staffId: selectedStaff.id },
+          })
+        : Promise.resolve(null),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data: { sessionState: "AWAITING_RATING" },
+      }),
+    ]);
+
+    return {
+      reply: `¡Excelente! Por último, del 1 al 5, ¿cómo calificas tu servicio con ${selectedStaff ? selectedStaff.name : "nosotros"} hoy? ⭐`,
+    };
+  }
+
+  if (customer.sessionState === "AWAITING_FEEDBACK") {
+    const [lastVisit] = await Promise.all([
+      prisma.barberVisit.findFirst({
+        where: { customerId: customer.id, status: "APPROVED" },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data: { sessionState: "IDLE" },
+      }),
+    ]);
+
+    if (lastVisit) {
+      await prisma.barberVisit.update({
+        where: { id: lastVisit.id },
+        data: { comment: messageText },
+      });
+    }
+
+    return {
+      reply:
+        "¡Muchas gracias por tus comentarios! 📝 Los tomaremos muy en cuenta para darte siempre la mejor experiencia. ¡Nos vemos pronto! ✂️",
+    };
+  }
+
+  if (customer.sessionState === "AWAITING_RATING") {
+    const ratingMatch = messageText.match(/\d/);
+    if (!ratingMatch) {
+      return {
+        reply: "Por favor, envía un número del 1 al 5 para calificar tu experiencia.",
+      };
+    }
+
+    const rating = parseInt(ratingMatch[0], 10);
+    if (rating < 1 || rating > 5) {
+      return {
+        reply: "La calificación debe ser del 1 al 5. Intenta de nuevo.",
+      };
+    }
+
+    const lastVisit = await prisma.barberVisit.findFirst({
+      where: {
+        customerId: customer.id,
+        status: "APPROVED",
+        rating: null,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    await Promise.all([
+      lastVisit
+        ? prisma.barberVisit.update({
+            where: { id: lastVisit.id },
+            data: { rating },
+          })
+        : Promise.resolve(null),
+      prisma.barberCustomer.update({
+        where: { id: customer.id },
+        data:
+          rating === 5
+            ? { sessionState: "IDLE", firstReviewSent: true }
+            : { sessionState: "AWAITING_FEEDBACK" },
+      }),
+    ]);
+
+    if (rating === 5) {
+      const reviewUrl =
+        barbershop.googleMapsUrl ||
+        `${process.env.NEXT_PUBLIC_BASE_URL || "http://www.barberosplus.com"}/r/${barbershop.id}`;
+      return {
+        reply: `¡Nos alegra muchísimo que tu experiencia haya sido de 5 estrellas! ⭐⭐⭐⭐⭐\n\n¿Nos ayudarías un mundo dejando tu opinión pública en Google? Solo toma 10 segundos:\n👉 ${reviewUrl}\n\n¡Gracias por preferirnos! ✂️`,
+      };
+    }
+
+    return {
+      reply:
+        "Queremos darte siempre un servicio de 5 estrellas. 💬 ¿Nos podrías contar brevemente qué ocurrió o qué podemos mejorar para tu próxima visita?",
+    };
+  }
+
+  return { reply: null };
+}

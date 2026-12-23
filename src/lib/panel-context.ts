@@ -32,6 +32,16 @@ export const getPanelContext = cache(async () => {
       whatsappConnected: true,
       evolutionInstance: true,
       currentBoxCode: true,
+      services: {
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          requiredCuts: true,
+          sortOrder: true,
+        },
+      },
     },
   });
 

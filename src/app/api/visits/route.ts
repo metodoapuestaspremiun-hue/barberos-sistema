@@ -10,12 +10,18 @@ import {
   parseLoyaltyTiers,
   resolveLoyaltyTiers,
 } from "@/lib/loyalty";
+import {
+  ensureDefaultService,
+  getActiveServices,
+  incrementServiceProgress,
+} from "@/lib/services";
 
 const VisitSchema = z.object({
   barbershopId: z.string().min(1, "barbershopId es requerido"),
   customerWhatsapp: z.string().optional(), // Opcional para visitas anónimas (CF)
   customerName: z.string().optional(),
   staffId: z.string().optional(),
+  serviceId: z.string().optional(),
   // Motor: método de check-in
   checkinMethod: z.enum(["SELF", "BARBER_ASSISTED_KNOWN", "BARBER_ASSISTED_ANONYMOUS"]).optional(),
   // Motor: servicios prestados (lista de etiquetas, sin precio)
@@ -38,7 +44,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { barbershopId, customerWhatsapp, customerName, staffId, checkinMethod, services } = parsed.data;
+    const { barbershopId, customerWhatsapp, customerName, staffId, serviceId, checkinMethod, services } = parsed.data;
     const isAnonymous = checkinMethod === "BARBER_ASSISTED_ANONYMOUS" || !customerWhatsapp;
     const whatsapp = customerWhatsapp ? customerWhatsapp.replace(/\D/g, "") : null;
 
@@ -71,6 +77,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Resolver servicio realizado (1 por defecto en negocios de un solo servicio)
+    let activeServices = await getActiveServices(barbershopId);
+    if (activeServices.length === 0) {
+      await ensureDefaultService(barbershopId);
+      activeServices = await getActiveServices(barbershopId);
+    }
+    if (serviceId && !activeServices.some((s) => s.id === serviceId)) {
+      return NextResponse.json(
+        { success: false, error: "Servicio no válido para este negocio" },
+        { status: 400 }
+      );
+    }
+    let selectedService = serviceId
+      ? activeServices.find((s) => s.id === serviceId) || null
+      : null;
+    if (!selectedService && activeServices.length === 1) {
+      selectedService = activeServices[0];
+    }
+    if (!selectedService) {
+      return NextResponse.json(
+        { success: false, error: "Selecciona el servicio realizado" },
+        { status: 400 }
+      );
+    }
+    const isMultiService = activeServices.length > 1;
+
     // ======================================================
     // FLUJO A: Visita anónima — Consumidor Final (CF)
     // El barbero registra una visita sin identificar al cliente
@@ -81,6 +113,7 @@ export async function POST(request: NextRequest) {
           data: {
             customerId: null,            // CF: sin cliente identificado
             barbershopId,                // Siempre requerido para scoping
+            serviceId: selectedService.id,
             staffId: staffId ?? null,
             rating: null,
             status: "APPROVED",
@@ -94,7 +127,10 @@ export async function POST(request: NextRequest) {
           data: { anonymousVisitCounter: { increment: 1 } },
         }),
       ]);
-      return NextResponse.json({ success: true, anonymous: true }, { status: 201 });
+      return NextResponse.json(
+        { success: true, anonymous: true, serviceId: selectedService.id },
+        { status: 201 }
+      );
     }
 
     // ======================================================
@@ -127,7 +163,7 @@ export async function POST(request: NextRequest) {
           create: {
             barbershopId,
             name: nameToUse || "Sin Nombre",
-            cutsCount: 1,
+            cutsCount: 0,
           }
         }
       },
@@ -142,7 +178,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Actualizar perfil, crear visita y reparar activeProfileId en paralelo
-    const [updatedProfile] = await Promise.all([
+    const [updatedProfile, , updatedServiceProgress] = await Promise.all([
       profileIdToUse
         ? prisma.customerProfile.update({
             where: { id: profileIdToUse },
@@ -154,6 +190,7 @@ export async function POST(request: NextRequest) {
           customerId: customer.id,
           barbershopId,                  // Siempre incluir para scoping multi-tenant
           profileId: profileIdToUse,     // <- INYECTADO AHORA
+          serviceId: selectedService.id,
           staffId: staffId ?? null,
           rating: null,
           status: "APPROVED",
@@ -162,6 +199,14 @@ export async function POST(request: NextRequest) {
           services: services ? JSON.stringify(services) : null,
         },
       }),
+      profileIdToUse
+        ? incrementServiceProgress({
+            barbershopId,
+            customerId: customer.id,
+            profileId: profileIdToUse,
+            serviceId: selectedService.id,
+          })
+        : Promise.resolve(null),
       profileIdToUse && customer.activeProfileId !== profileIdToUse
         ? prisma.barberCustomer.update({
             where: { id: customer.id },
@@ -178,7 +223,22 @@ export async function POST(request: NextRequest) {
         : (updatedProfile?.cutsCount ?? customer.cutsCount);
 
     let message = "";
-    if (parseLoyaltyTiers(barbershop.loyaltyTiers) || barbershop.customTerms) {
+    if (isMultiService) {
+      const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+      const serviceGoal = Math.max(1, selectedService.requiredCuts);
+      const serviceCuts = updatedServiceProgress?.cutsCount ?? 0;
+      const cutsInCurrentCycle = serviceCuts % serviceGoal === 0 && serviceCuts > 0
+        ? serviceGoal
+        : serviceCuts % serviceGoal;
+      const progressBar = getProgressBar(cutsInCurrentCycle, serviceGoal);
+      const remaining = serviceGoal - cutsInCurrentCycle;
+
+      if (cutsInCurrentCycle >= serviceGoal) {
+        message = `✂️ ¡${selectedService.name} registrado!\n\n📋 Servicio: ${selectedService.name}\nTu progreso: ${progressBar}\n\n🎉 ¡FELICIDADES! Completaste tus ${terms.rewardUnitPlural} de ${selectedService.name} y ganaste tu premio. 🎁\n\n📌 *Reclama tu premio directamente en caja en tu próxima visita.*\n\nPor favor, responde del 1 al 5 para calificar el servicio de ${selectedService.name}.`;
+      } else {
+        message = `✂️ ¡${selectedService.name} registrado!\n\n📋 Servicio: ${selectedService.name}\nTu progreso: ${progressBar}\n\n¡Te faltan ${remaining} para tu premio de ${selectedService.name}!\n\nPor favor, responde del 1 al 5 para calificar el servicio de ${selectedService.name}.`;
+      }
+    } else if (parseLoyaltyTiers(barbershop.loyaltyTiers) || barbershop.customTerms) {
       const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
       const tiers = resolveLoyaltyTiers(barbershop);
       message = `${buildCustomLoyaltyVisitMessage({
@@ -221,6 +281,7 @@ export async function POST(request: NextRequest) {
         customer: {
           cutsCount: customer.cutsCount,
         },
+        serviceId: selectedService.id,
       },
       { status: 201 }
     );

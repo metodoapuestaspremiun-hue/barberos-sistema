@@ -4,6 +4,14 @@ import { useState, useEffect } from "react";
 import { getQrDataUrl } from "@/lib/qr-generator";
 import DownloadQRButton from "@/components/DownloadQRButton";
 
+interface AdminService {
+  id?: string;
+  name: string;
+  requiredCuts: number;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
 interface Barbershop {
   id: string;
   name: string;
@@ -22,6 +30,7 @@ interface Barbershop {
   referredByName: string | null;
   referredByCode: string | null;
   vertical: string;
+  services?: AdminService[];
 }
 
 function toDateInputValue(value: string | Date | null | undefined): string {
@@ -99,6 +108,9 @@ export default function AdminDashboard() {
   const [salesAgent, setSalesAgent] = useState("");
   const [planType, setPlanType] = useState<"PRO" | "PREMIUM">("PRO");
   const [vertical, setVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
+  const [createServices, setCreateServices] = useState<AdminService[]>([
+    { name: "Servicio general", requiredCuts: 5 },
+  ]);
   const [startDate, setStartDate] = useState(() => {
     const today = new Date();
     return toDateInputValue(today);
@@ -119,6 +131,7 @@ export default function AdminDashboard() {
   const [editVertical, setEditVertical] = useState<"BARBERIA" | "GABINETE" | "NEGOCIO" | "ESTILISTA">("BARBERIA");
   const [editStartDate, setEditStartDate] = useState("");
   const [editTrialEndsAt, setEditTrialEndsAt] = useState("");
+  const [editServices, setEditServices] = useState<AdminService[]>([]);
 
   // Estado para tab de vendedores
   const [activeTab, setActiveTab] = useState<"barbershops" | "vendedores">("barbershops");
@@ -241,6 +254,26 @@ export default function AdminDashboard() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const cleanedServices = createServices.map((svc) => ({
+      name: svc.name.trim(),
+      requiredCuts: createServices.length === 1
+        ? Number(requiredCuts)
+        : Number(svc.requiredCuts) || 1,
+    }));
+    if (cleanedServices.some((svc) => !svc.name)) {
+      alert("Cada servicio debe tener un nombre.");
+      return;
+    }
+    if (new Set(cleanedServices.map((svc) => svc.name.toLowerCase())).size !== cleanedServices.length) {
+      alert("No puede haber dos servicios con el mismo nombre.");
+      return;
+    }
+    if (cleanedServices.length === 0) {
+      alert("Debe haber al menos un servicio.");
+      return;
+    }
+
     try {
       const response = await fetch("/api/admin/barbershops", {
         method: "POST",
@@ -259,6 +292,7 @@ export default function AdminDashboard() {
           vertical,
           startDate,
           endDate,
+          services: cleanedServices,
         }),
       });
 
@@ -274,6 +308,7 @@ export default function AdminDashboard() {
         setOwnerPhone("");
         setSalesAgent("");
         setVertical("BARBERIA");
+        setCreateServices([{ name: "Servicio general", requiredCuts: Number(requiredCuts) || 5 }]);
         const today = new Date();
         const nextMonth = new Date();
         nextMonth.setMonth(nextMonth.getMonth() + 1);
@@ -378,11 +413,46 @@ export default function AdminDashboard() {
         ? "ESTILISTA"
         : "BARBERIA"
     );
+    const activeServices = (shop.services || []).filter(
+      (svc) => svc.isActive !== false
+    );
+    setEditServices(
+      activeServices.length > 0
+        ? activeServices.map((svc) => ({
+            id: svc.id,
+            name: svc.name,
+            requiredCuts: svc.requiredCuts,
+          }))
+        : [{ name: "Servicio general", requiredCuts: shop.requiredCuts }]
+    );
   };
 
   const handleSaveEdit = async (barbershopId: string) => {
     if (!editName.trim() || !editWhatsappNumber.trim()) {
       alert("Nombre y WhatsApp son requeridos.");
+      return;
+    }
+
+    if (editServices.length === 0) {
+      alert("Debe haber al menos un servicio.");
+      return;
+    }
+    const cleanedEditServices = editServices.map((svc) => ({
+      ...(svc.id ? { id: svc.id } : {}),
+      name: svc.name.trim(),
+      requiredCuts: editServices.length === 1
+        ? Number(editRequiredCuts) || 1
+        : Number(svc.requiredCuts) || 1,
+    }));
+    if (cleanedEditServices.some((svc) => !svc.name)) {
+      alert("Cada servicio debe tener un nombre.");
+      return;
+    }
+    if (
+      new Set(cleanedEditServices.map((svc) => svc.name.toLowerCase())).size !==
+      cleanedEditServices.length
+    ) {
+      alert("No puede haber dos servicios con el mismo nombre.");
       return;
     }
 
@@ -403,6 +473,7 @@ export default function AdminDashboard() {
           vertical: editVertical,
           ...(editStartDate ? { createdAt: dateInputToIso(editStartDate) } : {}),
           trialEndsAt: editTrialEndsAt ? dateInputToIso(editTrialEndsAt) : null,
+          services: cleanedEditServices,
         }),
       });
 
@@ -586,6 +657,89 @@ export default function AdminDashboard() {
                   onChange={(e) => setRequiredCuts(Number(e.target.value))}
                   className="w-full px-3 py-2 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block font-mono text-[10px] tracking-wider uppercase text-[#5c554c]">
+                  Servicios del Negocio (1 por defecto · agregra más si ofrece varios)
+                </label>
+                {createServices.map((svc, index) => (
+                  <div
+                    key={index}
+                    className={`grid ${
+                      createServices.length > 1
+                        ? "grid-cols-[1fr_90px_auto]"
+                        : "grid-cols-1"
+                    } gap-2 items-center`}
+                  >
+                    <input
+                      type="text"
+                      value={svc.name}
+                      maxLength={60}
+                      onChange={(e) =>
+                        setCreateServices((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, name: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder="Ej: Lavado de carro / Cambio de aceite"
+                      aria-label={`Servicio ${index + 1}`}
+                      className="w-full px-2 py-1.5 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                    />
+                    {createServices.length > 1 && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={svc.requiredCuts}
+                        onChange={(e) =>
+                          setCreateServices((prev) =>
+                            prev.map((item, i) =>
+                              i === index
+                                ? { ...item, requiredCuts: Number(e.target.value) }
+                                : item
+                            )
+                          )
+                        }
+                        title="Meta de servicios para premio"
+                        aria-label={`Meta de premio servicio ${index + 1}`}
+                        className="w-full px-2 py-1.5 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                      />
+                    )}
+                    {createServices.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCreateServices((prev) =>
+                            prev.length > 1
+                              ? prev.filter((_, i) => i !== index)
+                              : prev
+                          )
+                        }
+                        title="Quitar servicio"
+                        className="px-2 py-1.5 font-mono text-xs text-red-400 hover:text-red-300"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCreateServices((prev) => [
+                      ...prev,
+                      {
+                        name: "",
+                        requiredCuts: Number(requiredCuts) || 5,
+                      },
+                    ])
+                  }
+                  className="px-3 py-1.5 border border-[#2a2520] bg-[#0a0807] text-[#f3ece1] font-mono text-[10px] uppercase tracking-wider hover:border-[#d97644] transition-colors"
+                >
+                  + Agregar servicio
+                </button>
               </div>
 
               <div>
@@ -811,6 +965,93 @@ export default function AdminDashboard() {
                                     className="w-full px-2 py-1 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
                                   />
                                 </div>
+                                <div className="sm:col-span-2 space-y-2">
+                                  <label className="block font-mono text-[9px] uppercase text-[#5c554c]">
+                                    Servicios (1 mínimo · cada uno con su meta)
+                                  </label>
+                                  {editServices.map((svc, index) => (
+                                    <div
+                                      key={svc.id || `edit-new-${index}`}
+                                      className={`grid ${
+                                        editServices.length > 1
+                                          ? "grid-cols-[1fr_90px_auto]"
+                                          : "grid-cols-1"
+                                      } gap-2 items-center`}
+                                    >
+                                      <input
+                                        type="text"
+                                        value={svc.name}
+                                        maxLength={60}
+                                        onChange={(e) =>
+                                          setEditServices((prev) =>
+                                            prev.map((item, i) =>
+                                              i === index
+                                                ? { ...item, name: e.target.value }
+                                                : item
+                                            )
+                                          )
+                                        }
+                                        placeholder="Nombre del servicio"
+                                        aria-label={`Servicio ${index + 1}`}
+                                        className="w-full px-2 py-1.5 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                                      />
+                                      {editServices.length > 1 && (
+                                        <input
+                                          type="number"
+                                          min={1}
+                                          max={50}
+                                          value={svc.requiredCuts}
+                                          onChange={(e) =>
+                                            setEditServices((prev) =>
+                                              prev.map((item, i) =>
+                                                i === index
+                                                  ? {
+                                                      ...item,
+                                                      requiredCuts: Number(e.target.value),
+                                                    }
+                                                  : item
+                                              )
+                                            )
+                                          }
+                                          title="Meta de servicios para premio"
+                                          aria-label={`Meta de premio servicio ${index + 1}`}
+                                          className="w-full px-2 py-1.5 font-mono text-xs bg-[#131110] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:border-[#d97644]"
+                                        />
+                                      )}
+                                      {editServices.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setEditServices((prev) =>
+                                              prev.length > 1
+                                                ? prev.filter((_, i) => i !== index)
+                                                : prev
+                                            )
+                                          }
+                                          title="Quitar servicio"
+                                          className="px-2 py-1.5 font-mono text-xs text-red-400 hover:text-red-300"
+                                        >
+                                          ✕
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditServices((prev) => [
+                                        ...prev,
+                                        {
+                                          name: "",
+                                          requiredCuts: Number(editRequiredCuts) || 5,
+                                        },
+                                      ])
+                                    }
+                                    className="px-3 py-1.5 border border-[#2a2520] bg-[#131110] text-[#f3ece1] font-mono text-[10px] uppercase tracking-wider hover:border-[#d97644] transition-colors"
+                                  >
+                                    + Agregar servicio
+                                  </button>
+                                </div>
                                 <div>
                                   <label className="block font-mono text-[9px] uppercase text-[#5c554c] mb-1">Vendedor / Referido</label>
                                   <input
@@ -901,6 +1142,15 @@ export default function AdminDashboard() {
                                     : "💈 Barbería"}
                                 </span>
                               </div>
+                              {shop.services && shop.services.filter((svc) => svc.isActive !== false).length > 1 && (
+                                <span className="text-[9px] text-[#a89e90] block mt-0.5">
+                                  Servicios:{" "}
+                                  {shop.services
+                                    .filter((svc) => svc.isActive !== false)
+                                    .map((svc) => `${svc.name} (${svc.requiredCuts})`)
+                                    .join(" · ")}
+                                </span>
+                              )}
                               {shop.googleMapsUrl ? (
                                 <a
                                   href={shop.googleMapsUrl}

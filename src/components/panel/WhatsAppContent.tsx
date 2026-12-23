@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import PushSubscriptionButton from "@/components/PushSubscriptionButton";
 import StaffManager from "@/components/panel/StaffManager";
+import ServicesManager from "@/components/panel/ServicesManager";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
 
 export default function WhatsAppContent({
@@ -232,6 +233,8 @@ export default function WhatsAppContent({
       </div>
 
       <StaffManager vertical={vertical} customTerms={customTerms} />
+
+      <ServicesManager vertical={vertical} customTerms={customTerms} />
 
       {barbershopId && (
         <PushSubscriptionButton barbershopId={barbershopId} />

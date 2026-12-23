@@ -84,19 +84,22 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Enviar mensaje de rechazo después de responder al panel
-    after(async () => {
-      try {
-        await sendWhatsAppMessage({
-          instance: barbershop.evolutionInstance,
-          apiKey: barbershop.evolutionApiKey,
-          to: customer.whatsapp,
-          message: "No pudimos validar tu check-in. Por favor, acércate a la caja. ✂️",
-        });
-      } catch (error) {
-        console.error("[Reject API] Error enviando WhatsApp en segundo plano:", error);
-      }
-    });
+    // Enviar mensaje de rechazo después de responder al panel.
+    // En check-ins WEB el mensaje se entrega por el polling del chat web, no por WhatsApp.
+    if (visit.checkinMethod !== "WEB") {
+      after(async () => {
+        try {
+          await sendWhatsAppMessage({
+            instance: barbershop.evolutionInstance,
+            apiKey: barbershop.evolutionApiKey,
+            to: customer.whatsapp,
+            message: "No pudimos validar tu check-in. Por favor, acércate a la caja. ✂️",
+          });
+        } catch (error) {
+          console.error("[Reject API] Error enviando WhatsApp en segundo plano:", error);
+        }
+      });
+    }
 
     return NextResponse.json({
       success: true,

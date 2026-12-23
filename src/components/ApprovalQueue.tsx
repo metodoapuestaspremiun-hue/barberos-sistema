@@ -13,14 +13,44 @@ interface PendingVisit {
   };
 }
 
+interface ServiceOption {
+  id: string;
+  name: string;
+  requiredCuts: number;
+}
+
 interface ApprovalQueueProps {
   barbershopId: string | null;
 }
 
 export default function ApprovalQueue({ barbershopId }: ApprovalQueueProps) {
   const [pendingVisits, setPendingVisits] = useState<PendingVisit[]>([]);
+  const [services, setServices] = useState<ServiceOption[]>([]);
+  const [selectedServiceId, setSelectedServiceId] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!barbershopId) return;
+
+    const fetchServices = async () => {
+      try {
+        const res = await fetch("/api/barbershop/services", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.services)) {
+          setServices(data.services);
+          if (data.services.length === 1) {
+            setSelectedServiceId(data.services[0].id);
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching services:", err);
+      }
+    };
+    fetchServices();
+  }, [barbershopId]);
 
   useEffect(() => {
     if (!barbershopId) return;
@@ -74,19 +104,32 @@ export default function ApprovalQueue({ barbershopId }: ApprovalQueueProps) {
   }, [barbershopId]);
 
   const handleApprove = async (visitId: string) => {
+    setError(null);
+    if (services.length > 1 && !selectedServiceId) {
+      setError("Selecciona qué servicio se realizó.");
+      return;
+    }
     setIsProcessing(visitId);
     try {
       const response = await fetch("/api/visits/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visitId }),
+        body: JSON.stringify({
+          visitId,
+          ...(selectedServiceId ? { serviceId: selectedServiceId } : {}),
+        }),
       });
       if (response.ok) {
         setPendingVisits((prev) => prev.filter((v) => v.id !== visitId));
+        if (services.length > 1) setSelectedServiceId("");
         router.refresh(); // Refresca datos del Dashboard en vivo
+      } else {
+        const data = await response.json().catch(() => ({}));
+        setError(data.error || "No se pudo aprobar el check-in.");
       }
     } catch (error) {
       console.error("Error approving visit:", error);
+      setError("Error de conexión.");
     } finally {
       setIsProcessing(null);
     }
@@ -155,16 +198,50 @@ export default function ApprovalQueue({ barbershopId }: ApprovalQueueProps) {
           </span>
         </div>
 
-        <div className="mb-6">
+        <div className="mb-4">
           <p className="font-mono text-lg tracking-wider text-[#a89e90] bg-[#0a0807] border border-[#2a2520] px-3 py-2 text-center">
             +{currentVisit.customer.whatsapp}
           </p>
         </div>
 
+        {services.length > 1 && (
+          <div className="mb-4 space-y-1.5">
+            <label
+              htmlFor="approve-service"
+              className="block font-mono text-[10px] tracking-wider uppercase text-[#d97644]"
+            >
+              Servicio realizado *
+            </label>
+            <select
+              id="approve-service"
+              value={selectedServiceId}
+              onChange={(e) => setSelectedServiceId(e.target.value)}
+              disabled={disabled}
+              className="w-full min-h-11 px-3 py-2 font-mono text-xs bg-[#0a0807] border border-[#2a2520] text-[#f3ece1] focus:outline-none focus:ring-2 focus:ring-[#d97644] disabled:opacity-60"
+            >
+              <option value="">-- Selecciona el servicio --</option>
+              {services.map((svc) => (
+                <option key={svc.id} value={svc.id}>
+                  {svc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="mb-3 rounded border border-[#7f1d1d] bg-[#2a1212] px-3 py-2 font-mono text-[11px] text-[#fca5a5]"
+          >
+            {error}
+          </p>
+        )}
+
         <div className="flex gap-4">
           <button
             onClick={() => handleApprove(currentVisit.id)}
-            disabled={disabled}
+            disabled={disabled || (services.length > 1 && !selectedServiceId)}
             className="flex-1 py-4 font-mono text-xs tracking-[0.25em] uppercase text-[#0a0807] bg-[#d97644] hover:bg-[#e8854f] active:scale-[0.98] transition-all disabled:opacity-50 font-bold"
           >
             {disabled ? "PROCESANDO..." : "APROBAR"}

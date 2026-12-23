@@ -11,6 +11,7 @@ import { getTenantTerms } from "@/lib/tenant-dictionary";
 const RedeemSchema = z.object({
   profileId: z.string().min(1, "profileId es requerido"),
   rewardThreshold: z.number().int().positive().optional(),
+  serviceId: z.string().optional(),
 });
 
 /**
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { profileId, rewardThreshold } = parsed.data;
+    const { profileId, rewardThreshold, serviceId } = parsed.data;
 
     // Buscar perfil y barbería
     const profile = await prisma.customerProfile.findFirst({
@@ -68,6 +69,76 @@ export async function POST(request: NextRequest) {
         { success: false, error: "Negocio no encontrado" },
         { status: 404 }
       );
+    }
+
+    // Canje por servicio específico (negocios multi-servicio)
+    if (serviceId) {
+      const service = await prisma.barberService.findFirst({
+        where: { id: serviceId, barbershopId, isActive: true },
+      });
+      if (!service) {
+        return NextResponse.json(
+          { success: false, error: "Servicio no encontrado o no pertenece a tu negocio" },
+          { status: 404 }
+        );
+      }
+
+      const progress = await prisma.customerServiceProgress.findUnique({
+        where: {
+          profileId_serviceId: {
+            profileId,
+            serviceId: service.id,
+          },
+        },
+      });
+      const currentServiceCuts = progress?.cutsCount ?? 0;
+      const threshold = Math.max(1, service.requiredCuts);
+
+      if (currentServiceCuts < threshold) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `El cliente tiene ${currentServiceCuts} y necesita ${threshold} para reclamar el premio de ${service.name}`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const newServiceCuts = currentServiceCuts - threshold;
+      const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.loyaltyRedemption.create({
+          data: {
+            barbershopId,
+            profileId,
+            customerId: profile.customerId,
+            serviceId: service.id,
+            cutsAtRedemption: currentServiceCuts,
+            rewardThreshold: threshold,
+            rewardLabel: `${service.name} gratis`,
+          },
+        });
+        await tx.customerServiceProgress.update({
+          where: {
+            profileId_serviceId: {
+              profileId,
+              serviceId: service.id,
+            },
+          },
+          data: { cutsCount: newServiceCuts },
+        });
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: `${service.name} reclamado. Contador reiniciado a ${newServiceCuts}.`,
+        newCutsCount: newServiceCuts,
+        rewardThreshold: threshold,
+        rewardLabel: `${service.name} gratis`,
+        serviceId: service.id,
+        unitPlural: terms.rewardUnitPlural,
+      });
     }
 
     const tiers = resolveLoyaltyTiers(barbershop);

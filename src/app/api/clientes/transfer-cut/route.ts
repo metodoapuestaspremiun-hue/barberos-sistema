@@ -69,10 +69,26 @@ export async function POST(request: NextRequest) {
 
     // Verificar que el origen tenga al menos 1 unidad y que el negocio permita transferencias
     // Usar el loyaltyMode de la barbería para saber qué contador consultar
-    const barbershop = await prisma.barbershop.findUnique({
-      where: { id: barbershopId },
-      select: { loyaltyMode: true, allowTransfers: true, vertical: true, customTerms: true },
-    });
+    const [barbershop, activeServiceCount] = await Promise.all([
+      prisma.barbershop.findUnique({
+        where: { id: barbershopId },
+        select: { loyaltyMode: true, allowTransfers: true, vertical: true, customTerms: true },
+      }),
+      prisma.barberService.count({
+        where: { barbershopId, isActive: true },
+      }),
+    ]);
+
+    // Los negocios con 2+ servicios no permiten transferencias entre clientes
+    if (activeServiceCount > 1) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Las transferencias no están disponibles para negocios con múltiples servicios.",
+        },
+        { status: 400 }
+      );
+    }
 
     const terms = getTenantTerms(barbershop?.vertical, barbershop?.customTerms);
     const unitSingular = capitalizeFirst(terms.rewardUnitSingular);

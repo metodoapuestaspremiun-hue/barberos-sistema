@@ -34,6 +34,17 @@ async function main() {
 
   console.log(`   Created: ${barbershop.name} (ID: ${barbershop.id})`);
 
+  // Crear servicio por defecto (1 servicio base)
+  await prisma.barberService.create({
+    data: {
+      barbershopId: barbershop.id,
+      name: "Corte de cabello",
+      requiredCuts: 5,
+      sortOrder: 0,
+      isActive: true,
+    },
+  });
+
   // Crear staff
   console.log("👥 Creating staff...");
   const owner = await prisma.barberStaff.create({

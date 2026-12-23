@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { normalizeWhatsapp } from "@/lib/phone";
 
 const ADMIN_SECRET = process.env.ADMIN_SECRET || "SUPER_ADMIN_PASSWORD_LOCAL_TEST";
@@ -14,6 +15,13 @@ function validateAdmin(request: NextRequest) {
 }
 
 import { createEvolutionInstance, configureEvolutionWebhook, deleteEvolutionInstance } from "@/lib/evolution";
+import { defaultServiceName } from "@/lib/services";
+
+const ServiceInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(1, "Nombre de servicio requerido").max(60),
+  requiredCuts: z.number().int().min(1).max(50).optional(),
+});
 
 const CreateBarbershopSchema = z.object({
   name: z.string().min(1),
@@ -26,6 +34,7 @@ const CreateBarbershopSchema = z.object({
   vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).default("BARBERIA"),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de inicio inválida").optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de vencimiento inválida").optional(),
+  services: z.array(ServiceInputSchema).min(1).optional(),
 });
 
 // GET /api/admin/barbershops - Listar todas las barberías
@@ -37,6 +46,18 @@ export async function GET(request: NextRequest) {
   try {
     const barbershops = await prisma.barbershop.findMany({
       orderBy: { createdAt: "desc" },
+      include: {
+        services: {
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            requiredCuts: true,
+            isActive: true,
+            sortOrder: true,
+          },
+        },
+      },
     });
     return NextResponse.json(barbershops);
   } catch (error) {
@@ -105,13 +126,39 @@ export async function POST(request: NextRequest) {
     // Generar un PIN aleatorio numérico único de 6 dígitos
     const loginPin = Math.floor(100000 + Math.random() * 900000).toString();
 
+    const servicesInput =
+      data.services && data.services.length > 0
+        ? data.services.map((svc) => ({
+            name: svc.name.trim(),
+            requiredCuts: svc.requiredCuts ?? data.requiredCuts,
+          }))
+        : [
+            {
+              name: defaultServiceName(data.vertical),
+              requiredCuts: data.requiredCuts,
+            },
+          ];
+
+    const uniqueServiceNames = new Set(
+      servicesInput.map((svc) => svc.name.toLowerCase())
+    );
+    if (uniqueServiceNames.size !== servicesInput.length) {
+      return NextResponse.json(
+        { error: "No puede haber dos servicios con el mismo nombre." },
+        { status: 400 }
+      );
+    }
+
+    const effectiveRequiredCuts =
+      servicesInput.length === 1 ? servicesInput[0].requiredCuts : data.requiredCuts;
+
     const barbershop = await prisma.barbershop.create({
       data: {
         name: data.name,
         whatsappNumber: whatsapp,
         evolutionInstance: evolutionInstanceName,
         evolutionApiKey: "", // Se usará la global por defecto
-        requiredCuts: data.requiredCuts,
+        requiredCuts: effectiveRequiredCuts,
         googleMapsUrl: data.googleMapsUrl || null,
         ownerPhone: data.ownerPhone || null,
         salesAgent: data.salesAgent?.trim() || null,
@@ -122,6 +169,19 @@ export async function POST(request: NextRequest) {
         trialEndsAt,
         connectionStatus: "DISCONNECTED",
         loginPin,
+        services: {
+          create: servicesInput.map((svc, index) => ({
+            name: svc.name,
+            requiredCuts: svc.requiredCuts,
+            sortOrder: index,
+            isActive: true,
+          })),
+        },
+      },
+      include: {
+        services: {
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        },
       },
     });
 
@@ -215,6 +275,7 @@ const UpdateBarbershopSchema = z.object({
   vertical: z.enum(["BARBERIA", "GABINETE", "SALON", "NEGOCIO", "ESTILISTA"]).optional(),
   createdAt: z.string().nullable().optional(),
   trialEndsAt: z.string().nullable().optional(),
+  services: z.array(ServiceInputSchema).min(1).optional(),
 });
 
 // PATCH /api/admin/barbershops - Cambiar planStatus/planType manualmente o editar datos de la barbería
@@ -231,10 +292,40 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Datos inválidos", details: parsed.error.flatten().fieldErrors }, { status: 400 });
     }
 
-    const { barbershopId, planStatus, planType, name, whatsappNumber, requiredCuts, googleMapsUrl, salesAgent, vertical, createdAt, trialEndsAt } = parsed.data;
+    const { barbershopId, planStatus, planType, name, whatsappNumber, requiredCuts, googleMapsUrl, salesAgent, vertical, createdAt, trialEndsAt, services } = parsed.data;
+
+    let normalizedServices:
+      | { id?: string; name: string; requiredCuts: number }[]
+      | undefined;
+    if (services !== undefined) {
+      const existingShop = await prisma.barbershop.findUnique({
+        where: { id: barbershopId },
+        select: { requiredCuts: true },
+      });
+      const fallbackGoal = requiredCuts ?? existingShop?.requiredCuts ?? 5;
+      normalizedServices = services.map((svc) => ({
+        ...(svc.id ? { id: svc.id } : {}),
+        name: svc.name.trim(),
+        requiredCuts: svc.requiredCuts ?? fallbackGoal,
+      }));
+      const seen = new Set<string>();
+      for (const svc of normalizedServices) {
+        const key = svc.name.toLowerCase();
+        if (!key) {
+          return NextResponse.json({ error: "Cada servicio debe tener un nombre." }, { status: 400 });
+        }
+        if (seen.has(key)) {
+          return NextResponse.json(
+            { error: "No puede haber dos servicios con el mismo nombre." },
+            { status: 400 }
+          );
+        }
+        seen.add(key);
+      }
+    }
 
     // Construir data de actualización de forma dinámica
-    const updateData: any = {};
+    const updateData: Prisma.BarbershopUpdateInput = {};
     if (planStatus !== undefined) updateData.planStatus = planStatus;
     if (planType !== undefined) updateData.planType = planType;
     if (name !== undefined) updateData.name = name;
@@ -242,6 +333,11 @@ export async function PATCH(request: NextRequest) {
     if (googleMapsUrl !== undefined) updateData.googleMapsUrl = googleMapsUrl;
     if (salesAgent !== undefined) updateData.salesAgent = salesAgent;
     if (vertical !== undefined) updateData.vertical = vertical;
+
+    // Con 1 solo servicio, su meta es la meta global del negocio
+    if (normalizedServices && normalizedServices.length === 1) {
+      updateData.requiredCuts = normalizedServices[0].requiredCuts;
+    }
 
     if (createdAt !== undefined) {
       if (createdAt === null) {
@@ -284,9 +380,67 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    const updated = await prisma.barbershop.update({
-      where: { id: barbershopId },
-      data: updateData,
+    const updated = await prisma.$transaction(async (tx) => {
+      if (normalizedServices) {
+        const existing = await tx.barberService.findMany({
+          where: { barbershopId },
+        });
+        const existingIds = new Set(existing.map((s) => s.id));
+        const keptIds: string[] = [];
+
+        for (let index = 0; index < normalizedServices.length; index++) {
+          const svc = normalizedServices[index];
+          if (svc.id && existingIds.has(svc.id)) {
+            await tx.barberService.update({
+              where: { id: svc.id },
+              data: {
+                name: svc.name,
+                requiredCuts: svc.requiredCuts,
+                sortOrder: index,
+                isActive: true,
+              },
+            });
+            keptIds.push(svc.id);
+          } else {
+            const created = await tx.barberService.create({
+              data: {
+                barbershopId,
+                name: svc.name,
+                requiredCuts: svc.requiredCuts,
+                sortOrder: index,
+                isActive: true,
+              },
+            });
+            keptIds.push(created.id);
+          }
+        }
+
+        await tx.barberService.updateMany({
+          where: {
+            barbershopId,
+            isActive: true,
+            ...(keptIds.length > 0 ? { id: { notIn: keptIds } } : {}),
+          },
+          data: { isActive: false },
+        });
+      }
+
+      return tx.barbershop.update({
+        where: { id: barbershopId },
+        data: updateData,
+        include: {
+          services: {
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              name: true,
+              requiredCuts: true,
+              isActive: true,
+              sortOrder: true,
+            },
+          },
+        },
+      });
     });
 
     return NextResponse.json(updated);
@@ -338,6 +492,7 @@ export async function DELETE(request: NextRequest) {
       },
     });
     await prisma.barberCustomer.deleteMany({ where: { barbershopId } });
+    await prisma.barberService.deleteMany({ where: { barbershopId } });
     await prisma.barberStaff.deleteMany({ where: { barbershopId } });
     await prisma.magicToken.deleteMany({ where: { barbershopId } });
 

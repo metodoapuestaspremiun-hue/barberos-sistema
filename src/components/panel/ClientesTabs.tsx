@@ -24,15 +24,30 @@ interface VisitHistoryItem {
   status: string;
   rating: number | null;
   comment: string | null;
+  serviceName?: string | null;
   staffName: string | null;
 }
 
 interface RedemptionItem {
   id: string;
+  serviceId?: string | null;
   cutsAtRedemption: number;
   rewardThreshold?: number | null;
   rewardLabel?: string | null;
   redeemedAt: string;
+}
+
+interface ServiceItem {
+  id: string;
+  name: string;
+  requiredCuts: number;
+}
+
+interface ServiceProgressItem {
+  serviceId: string;
+  serviceName: string;
+  requiredCuts: number;
+  cutsCount: number;
 }
 
 interface TransferItem {
@@ -55,6 +70,7 @@ interface EnrichedCustomer {
   isRecurrent: boolean;
   totalVisits: number;
   history: VisitHistoryItem[];
+  serviceProgress?: ServiceProgressItem[];
   redemptions?: RedemptionItem[];
   transfersGiven?: TransferItem[];
   transfersReceived?: TransferItem[];
@@ -69,6 +85,7 @@ interface ClientesTabsProps {
   customTerms?: string | null;
   tiers: LoyaltyTier[];
   allowTransfers: boolean;
+  services?: ServiceItem[];
 }
 
 function StarRating({ rating }: { rating: number | null }) {
@@ -172,6 +189,7 @@ function CustomerDetailModal({
   tiers,
   allowTransfers,
   isCustomLoyalty,
+  services,
 }: {
   customer: EnrichedCustomer;
   requiredCuts: number;
@@ -182,9 +200,11 @@ function CustomerDetailModal({
   tiers: LoyaltyTier[];
   allowTransfers: boolean;
   isCustomLoyalty: boolean;
+  services: ServiceItem[];
 }) {
+  const isMultiService = services.length > 1;
   const [isRedeeming, setIsRedeeming] = useState(false);
-  const [redeemingThreshold, setRedeemingThreshold] = useState<number | null>(null);
+  const [redeemingThreshold, setRedeemingThreshold] = useState<string | null>(null);
   const [redeemSuccess, setRedeemSuccess] = useState<string | null>(null);
   const [redeemError, setRedeemError] = useState<string | null>(null);
 
@@ -205,15 +225,31 @@ function CustomerDetailModal({
 
   const isSynthetic = customer.id === "cf-profile-synthetic" || customer.whatsapp === "CF";
   const redemptions = customer.redemptions ?? [];
-  const availableTiers = isSynthetic ? [] : getAvailableTiers(customer.cutsCount, redemptions, tiers);
+  const serviceProgress: ServiceProgressItem[] =
+    customer.serviceProgress && customer.serviceProgress.length > 0
+      ? customer.serviceProgress
+      : services.map((svc) => ({
+          serviceId: svc.id,
+          serviceName: svc.name,
+          requiredCuts: svc.requiredCuts,
+          cutsCount: 0,
+        }));
+  const availableServiceRewards = isSynthetic
+    ? []
+    : serviceProgress.filter((p) => p.cutsCount >= Math.max(1, p.requiredCuts));
+  const availableTiers = isSynthetic
+    ? []
+    : getAvailableTiers(customer.cutsCount, redemptions, tiers);
   const claimedThresholds = getClaimedThresholdsInCurrentCycle(redemptions, tiers);
-  const canRedeem = availableTiers.length > 0;
-  const canTransfer = allowTransfers && customer.cutsCount > 0 && !isSynthetic;
+  const canRedeem = isMultiService
+    ? availableServiceRewards.length > 0
+    : availableTiers.length > 0;
+  const canTransfer = allowTransfers && !isMultiService && customer.cutsCount > 0 && !isSynthetic;
 
-  const handleRedeem = async (rewardThreshold: number) => {
+  const handleRedeem = async (rewardThreshold: number, serviceId?: string) => {
     if (isRedeeming) return;
     setIsRedeeming(true);
-    setRedeemingThreshold(rewardThreshold);
+    setRedeemingThreshold(`${serviceId || ""}:${rewardThreshold}`);
     setRedeemError(null);
     setRedeemSuccess(null);
 
@@ -221,7 +257,11 @@ function CustomerDetailModal({
       const res = await fetch("/api/clientes/redeem-loyalty", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId: customer.id, rewardThreshold }),
+        body: JSON.stringify({
+          profileId: customer.id,
+          rewardThreshold,
+          ...(serviceId ? { serviceId } : {}),
+        }),
       });
       const data = await res.json();
       if (!data.success) {
@@ -377,17 +417,66 @@ function CustomerDetailModal({
 
         {/* Barra de Fidelidad y Acciones Rápidas */}
         <div className="p-4 bg-[#0a0807]/50 border-b border-[#2a2520] space-y-3">
-          <LoyaltyBar
-            cutsCount={customer.cutsCount}
-            requiredCuts={requiredCuts}
-            accentColor={terms.accentColor}
-            terms={terms}
-            tiers={tiers}
-            redemptions={redemptions}
-            isCustomLoyalty={isCustomLoyalty}
-          />
+          {isMultiService ? (
+            <div className="space-y-3">
+              {serviceProgress.map((p) => {
+                const goal = Math.max(1, p.requiredCuts);
+                const inCycle = p.cutsCount > 0 && p.cutsCount % goal === 0
+                  ? goal
+                  : p.cutsCount % goal;
+                const progress = Math.min((inCycle / goal) * 100, 100);
+                const canRedeemService = p.cutsCount >= goal && !isSynthetic;
+                const redeemKey = `${p.serviceId}:${goal}`;
+                return (
+                  <div
+                    key={p.serviceId}
+                    className="bg-[#131110] border border-[#2a2520] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] text-[#f3ece1] font-medium">
+                        {p.serviceName}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#a89e90]">
+                        {inCycle}/{goal}
+                      </span>
+                    </div>
+                    <div className="h-1 bg-[#2a2520] rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${progress}%`,
+                          backgroundColor: terms.accentColor,
+                        }}
+                      />
+                    </div>
+                    {canRedeemService && (
+                      <button
+                        onClick={() => handleRedeem(goal, p.serviceId)}
+                        disabled={isRedeeming}
+                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-[10px] py-2 px-3 rounded uppercase tracking-wider font-bold transition-colors disabled:opacity-50"
+                      >
+                        {isRedeeming && redeemingThreshold === redeemKey
+                          ? "Procesando..."
+                          : `🎁 Reclamar premio de ${p.serviceName}`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <LoyaltyBar
+              cutsCount={customer.cutsCount}
+              requiredCuts={requiredCuts}
+              accentColor={terms.accentColor}
+              terms={terms}
+              tiers={tiers}
+              redemptions={redemptions}
+              isCustomLoyalty={isCustomLoyalty}
+            />
+          )}
 
-          {isCustomLoyalty && (
+          {!isMultiService && isCustomLoyalty && (
             <div className="flex flex-wrap gap-2 pt-1">
               {tiers.map((tier) => {
                 const isAvailable = availableTiers.some((t) => t.threshold === tier.threshold);
@@ -414,18 +503,19 @@ function CustomerDetailModal({
           )}
 
           <div className="flex flex-wrap gap-2 pt-2">
-            {availableTiers.map((tier) => (
-              <button
-                key={tier.threshold}
-                onClick={() => handleRedeem(tier.threshold)}
-                disabled={isRedeeming}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs py-2 px-3 rounded uppercase tracking-wider font-bold transition-colors disabled:opacity-50"
-              >
-                {isRedeeming && redeemingThreshold === tier.threshold
-                  ? "Procesando..."
-                  : `🎁 Reclamar ${tier.label}`}
-              </button>
-            ))}
+            {!isMultiService &&
+              availableTiers.map((tier) => (
+                <button
+                  key={tier.threshold}
+                  onClick={() => handleRedeem(tier.threshold)}
+                  disabled={isRedeeming}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-xs py-2 px-3 rounded uppercase tracking-wider font-bold transition-colors disabled:opacity-50"
+                >
+                  {isRedeeming && redeemingThreshold === `:${tier.threshold}`
+                    ? "Procesando..."
+                    : `🎁 Reclamar ${tier.label}`}
+                </button>
+              ))}
 
             {canTransfer && (
               <button
@@ -650,11 +740,21 @@ function CustomerDetailModal({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1c1917]">
-                        {/* Barbero */}
-                        <div className="flex items-center gap-1.5 font-mono text-xs">
-                          <span className="text-[#5c554c]">✂️ Atendido por:</span>
-                          <span className="text-[#f3ece1] font-medium">
-                            {v.staffName || "Sin asignar"}
+                        {/* Servicio / Barbero */}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs">
+                          {v.serviceName && (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-[#5c554c]">📋 Servicio:</span>
+                              <span className="text-[#f3ece1] font-medium">
+                                {v.serviceName}
+                              </span>
+                            </span>
+                          )}
+                          <span className="flex items-center gap-1.5">
+                            <span className="text-[#5c554c]">✂️ Atendido por:</span>
+                            <span className="text-[#f3ece1] font-medium">
+                              {v.staffName || "Sin asignar"}
+                            </span>
                           </span>
                         </div>
 
@@ -705,6 +805,7 @@ function CustomerCard({
   terms,
   tiers,
   isCustomLoyalty,
+  services,
 }: {
   customer: EnrichedCustomer;
   requiredCuts: number;
@@ -712,6 +813,7 @@ function CustomerCard({
   terms: TenantTerms;
   tiers: LoyaltyTier[];
   isCustomLoyalty: boolean;
+  services: ServiceItem[];
 }) {
   const lastVisitStr = customer.lastVisitAt
     ? new Date(customer.lastVisitAt).toLocaleDateString("es-EC", {
@@ -730,11 +832,26 @@ function CustomerCard({
     : null;
 
   const isSynthetic = customer.id === "cf-profile-synthetic" || customer.whatsapp === "CF";
+  const isMultiService = services.length > 1;
   const redemptions = customer.redemptions ?? [];
+  const serviceProgress: ServiceProgressItem[] =
+    customer.serviceProgress && customer.serviceProgress.length > 0
+      ? customer.serviceProgress
+      : services.map((svc) => ({
+          serviceId: svc.id,
+          serviceName: svc.name,
+          requiredCuts: svc.requiredCuts,
+          cutsCount: 0,
+        }));
+  const availableServiceRewards = isSynthetic
+    ? []
+    : serviceProgress.filter((p) => p.cutsCount >= Math.max(1, p.requiredCuts));
   const availableTiers = isSynthetic
     ? []
     : getAvailableTiers(customer.cutsCount, redemptions, tiers);
-  const canRedeem = availableTiers.length > 0;
+  const canRedeem = isMultiService
+    ? availableServiceRewards.length > 0
+    : availableTiers.length > 0;
 
   return (
     <div
@@ -766,7 +883,9 @@ function CustomerCard({
         <div className="flex flex-col items-end gap-1 ml-3 shrink-0">
           {canRedeem && (
             <span className="px-2 py-0.5 bg-emerald-950/80 border border-emerald-500 text-emerald-300 font-mono text-[9px] uppercase tracking-wider font-bold animate-pulse">
-              🎁 {isCustomLoyalty
+              🎁 {isMultiService
+                ? availableServiceRewards.map((p) => p.serviceName).join(" + ")
+                : isCustomLoyalty
                 ? availableTiers.map((t) => t.shortLabel || t.label).join(" + ")
                 : "Premio Listo"}
             </span>
@@ -866,15 +985,48 @@ function CustomerCard({
       </div>
 
       {/* Barra de fidelidad */}
-      <LoyaltyBar
-        cutsCount={customer.cutsCount}
-        requiredCuts={requiredCuts}
-        accentColor={terms.accentColor}
-        terms={terms}
-        tiers={tiers}
-        redemptions={redemptions}
-        isCustomLoyalty={isCustomLoyalty}
-      />
+      {isMultiService ? (
+        <div className="space-y-2">
+          {serviceProgress.map((p) => {
+            const goal = Math.max(1, p.requiredCuts);
+            const inCycle = p.cutsCount > 0 && p.cutsCount % goal === 0
+              ? goal
+              : p.cutsCount % goal;
+            const progress = Math.min((inCycle / goal) * 100, 100);
+            return (
+              <div key={p.serviceId} className="space-y-1">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="font-mono text-[10px] text-[#a89e90] truncate">
+                    {p.serviceName}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#5c554c] shrink-0">
+                    {inCycle}/{goal}
+                  </span>
+                </div>
+                <div className="h-1 bg-[#2a2520] rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${progress}%`,
+                      backgroundColor: terms.accentColor,
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <LoyaltyBar
+          cutsCount={customer.cutsCount}
+          requiredCuts={requiredCuts}
+          accentColor={terms.accentColor}
+          terms={terms}
+          tiers={tiers}
+          redemptions={redemptions}
+          isCustomLoyalty={isCustomLoyalty}
+        />
+      )}
 
       {/* Indicador de ver historial */}
       <div className="mt-3 pt-2 border-t border-[#2a2520]/50 flex justify-between items-center font-mono text-[9px] text-[#5c554c] transition-colors">
@@ -921,9 +1073,11 @@ export default function ClientesTabs({
   customTerms,
   tiers,
   allowTransfers,
+  services = [],
 }: ClientesTabsProps) {
   const terms = getTenantTerms(vertical, customTerms);
-  const isCustomLoyalty = tiers.length > 1 || Boolean(customTerms);
+  const isMultiService = services.length > 1;
+  const isCustomLoyalty = !isMultiService && (tiers.length > 1 || Boolean(customTerms));
   const [activeTab, setActiveTab] = useState<"todos" | "nuevos" | "recurrentes">(
     (["todos", "nuevos", "recurrentes"].includes(initialTab)
       ? initialTab
@@ -1035,6 +1189,7 @@ export default function ClientesTabs({
               terms={terms}
               tiers={tiers}
               isCustomLoyalty={isCustomLoyalty}
+              services={services}
             />
           ))}
         </div>
@@ -1051,6 +1206,7 @@ export default function ClientesTabs({
           tiers={tiers}
           allowTransfers={allowTransfers}
           isCustomLoyalty={isCustomLoyalty}
+          services={services}
         />
       )}
     </div>

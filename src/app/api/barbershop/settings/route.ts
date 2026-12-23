@@ -40,6 +40,16 @@ const settingsSchema = z.object({
     .nullable()
     .optional(),
   allowTransfers: z.boolean().optional(),
+  services: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().min(1, "El nombre del servicio es requerido").max(60),
+        requiredCuts: z.number().int().min(1).max(50),
+      })
+    )
+    .min(1, "Debe haber al menos un servicio")
+    .optional(),
 });
 
 export async function PATCH(request: NextRequest) {
@@ -60,9 +70,38 @@ export async function PATCH(request: NextRequest) {
     }
 
     const data = parsed.data;
-    
+
+    // Validar servicios enviados (nombres únicos)
+    let normalizedServices:
+      | { id?: string; name: string; requiredCuts: number }[]
+      | undefined;
+    if (data.services !== undefined) {
+      normalizedServices = data.services.map((svc) => ({
+        ...(svc.id ? { id: svc.id } : {}),
+        name: svc.name.trim(),
+        requiredCuts: svc.requiredCuts,
+      }));
+      const seen = new Set<string>();
+      for (const svc of normalizedServices) {
+        const key = svc.name.toLowerCase();
+        if (!key) {
+          return NextResponse.json(
+            { error: "Cada servicio debe tener un nombre." },
+            { status: 400 }
+          );
+        }
+        if (seen.has(key)) {
+          return NextResponse.json(
+            { error: "No puede haber dos servicios con el mismo nombre." },
+            { status: 400 }
+          );
+        }
+        seen.add(key);
+      }
+    }
+
     // Solo actualizar los campos que se han enviado
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
     if (data.riskThresholdNormal !== undefined) updateData.riskThresholdNormal = data.riskThresholdNormal;
     if (data.riskThresholdAt !== undefined) updateData.riskThresholdAt = data.riskThresholdAt;
     if (data.loyaltyMode !== undefined) updateData.loyaltyMode = data.loyaltyMode;
@@ -91,9 +130,68 @@ export async function PATCH(request: NextRequest) {
     }
     if (data.allowTransfers !== undefined) updateData.allowTransfers = data.allowTransfers;
 
-    const updated = await prisma.barbershop.update({
-      where: { id: barbershopId },
-      data: updateData,
+    // Con 1 solo servicio, su meta es la meta global del negocio
+    if (normalizedServices && normalizedServices.length === 1) {
+      updateData.requiredCuts = normalizedServices[0].requiredCuts;
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (normalizedServices) {
+        const existing = await tx.barberService.findMany({
+          where: { barbershopId },
+        });
+        const existingIds = new Set(existing.map((s) => s.id));
+        const keptIds: string[] = [];
+
+        for (let index = 0; index < normalizedServices.length; index++) {
+          const svc = normalizedServices[index];
+          if (svc.id && existingIds.has(svc.id)) {
+            await tx.barberService.update({
+              where: { id: svc.id },
+              data: {
+                name: svc.name,
+                requiredCuts: svc.requiredCuts,
+                sortOrder: index,
+                isActive: true,
+              },
+            });
+            keptIds.push(svc.id);
+          } else {
+            const created = await tx.barberService.create({
+              data: {
+                barbershopId,
+                name: svc.name,
+                requiredCuts: svc.requiredCuts,
+                sortOrder: index,
+                isActive: true,
+              },
+            });
+            keptIds.push(created.id);
+          }
+        }
+
+        // Servicios quitados: se desactivan (no se borran para conservar historial)
+        await tx.barberService.updateMany({
+          where: {
+            barbershopId,
+            isActive: true,
+            ...(keptIds.length > 0 ? { id: { notIn: keptIds } } : {}),
+          },
+          data: { isActive: false },
+        });
+      }
+
+      return tx.barbershop.update({
+        where: { id: barbershopId },
+        data: updateData,
+        include: {
+          services: {
+            where: { isActive: true },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: { id: true, name: true, requiredCuts: true, sortOrder: true },
+          },
+        },
+      });
     });
 
     return NextResponse.json({
@@ -109,6 +207,7 @@ export async function PATCH(request: NextRequest) {
         customTerms: updated.customTerms,
         loyaltyTiers: updated.loyaltyTiers,
         allowTransfers: updated.allowTransfers,
+        services: updated.services,
       },
     });
   } catch (error) {

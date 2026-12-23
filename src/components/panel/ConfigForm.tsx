@@ -15,6 +15,12 @@ interface TierForm {
   shortLabel: string;
 }
 
+interface ServiceForm {
+  id?: string;
+  name: string;
+  requiredCuts: number;
+}
+
 interface SettingsProps {
   initialData: {
     riskThresholdNormal: number;
@@ -27,6 +33,7 @@ interface SettingsProps {
     customTerms?: string | null;
     loyaltyTiers?: string | null;
     allowTransfers?: boolean;
+    services?: { id: string; name: string; requiredCuts: number }[];
   };
   isPremium: boolean;
 }
@@ -64,6 +71,21 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
       label: tier.label,
       shortLabel: tier.shortLabel || "",
     }))
+  );
+
+  const [services, setServices] = useState<ServiceForm[]>(
+    initialData.services && initialData.services.length > 0
+      ? initialData.services.map((svc) => ({
+          id: svc.id,
+          name: svc.name,
+          requiredCuts: svc.requiredCuts,
+        }))
+      : [
+          {
+            name: "Servicio general",
+            requiredCuts: initialData.requiredCuts,
+          },
+        ]
   );
 
   const verticalBaseTerms = getTenantTerms(formData.vertical);
@@ -148,6 +170,30 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
         }
       }
 
+      const cleanedServices = services.map((svc, index) => {
+        const name = svc.name.trim();
+        if (!name) {
+          throw new Error(`El servicio #${index + 1} debe tener un nombre.`);
+        }
+        const goal = services.length === 1
+          ? requiredCutsValue
+          : Math.max(1, Number(svc.requiredCuts) || 1);
+        return {
+          ...(svc.id ? { id: svc.id } : {}),
+          name,
+          requiredCuts: goal,
+        };
+      });
+      if (cleanedServices.length === 0) {
+        throw new Error("Debe haber al menos un servicio.");
+      }
+      const serviceNameSet = new Set(
+        cleanedServices.map((svc) => svc.name.toLowerCase())
+      );
+      if (serviceNameSet.size !== cleanedServices.length) {
+        throw new Error("No puede haber dos servicios con el mismo nombre.");
+      }
+
       const payload: Record<string, unknown> = {
         riskThresholdNormal: parseFloat(formData.riskThresholdNormal.toString()),
         riskThresholdAt: parseFloat(formData.riskThresholdAt.toString()),
@@ -158,6 +204,7 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
         customTerms: customTermsPayload,
         loyaltyTiers: cleanedTiers.length > 0 ? cleanedTiers : null,
         allowTransfers: formData.allowTransfers,
+        services: cleanedServices,
       };
 
       if (isPremium) {
@@ -380,6 +427,108 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
         </div>
       </div>
 
+      {/* Servicios del Negocio */}
+      <div className="bg-[#131110] border border-[#2a2520] p-6 space-y-5">
+        <div>
+          <h2 className="text-lg text-[#f3ece1] font-display font-light tracking-wide mb-1">
+            Servicios del Negocio
+          </h2>
+          <p className="text-sm text-[#a89e90] font-sans">
+            Por defecto cada negocio tiene 1 servicio. Si deseas que tus clientes acumulen
+            por separado (ej. &quot;Lavado de carro&quot; y &quot;Cambio de aceite&quot;), agrega
+            más servicios con su propia meta. Al aprobar un check-in, el personal elige el
+            servicio realizado.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          {services.map((svc, index) => (
+            <div
+              key={svc.id || `new-${index}`}
+              className={`grid ${
+                services.length > 1
+                  ? "grid-cols-1 sm:grid-cols-[1fr_150px_auto]"
+                  : "grid-cols-1"
+              } gap-2 items-center bg-[#0a0807] border border-[#2a2520] p-3`}
+            >
+              <input
+                type="text"
+                value={svc.name}
+                maxLength={60}
+                onChange={(e) =>
+                  setServices((prev) =>
+                    prev.map((item, i) =>
+                      i === index ? { ...item, name: e.target.value } : item
+                    )
+                  )
+                }
+                placeholder="Ej: Corte de cabello / Lavado de carro"
+                aria-label={`Nombre del servicio ${index + 1}`}
+                className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2.5 font-sans text-sm focus:outline-none focus:ring-2 focus:ring-[#d97644]"
+              />
+              {services.length > 1 && (
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  step={1}
+                  value={svc.requiredCuts}
+                  onChange={(e) =>
+                    setServices((prev) =>
+                      prev.map((item, i) =>
+                        i === index
+                          ? { ...item, requiredCuts: Number(e.target.value) }
+                          : item
+                      )
+                    )
+                  }
+                  aria-label={`Meta de servicios para premio de ${svc.name || `servicio ${index + 1}`}`}
+                  placeholder="Meta"
+                  className="w-full bg-[#131110] border border-[#2a2520] text-[#f3ece1] p-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#d97644]"
+                />
+              )}
+              {services.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setServices((prev) =>
+                      prev.length > 1
+                        ? prev.filter((_, i) => i !== index)
+                        : prev
+                    )
+                  }
+                  title="Quitar servicio"
+                  className="px-3 py-2 min-h-11 text-red-400 hover:text-red-300 font-mono text-xs"
+                >
+                  ✕ Quitar
+                </button>
+              )}
+            </div>
+          ))}
+
+          <button
+            type="button"
+            onClick={() =>
+              setServices((prev) => [
+                ...prev,
+                {
+                  name: "",
+                  requiredCuts: Math.max(1, Number(formData.requiredCuts) || 5),
+                },
+              ])
+            }
+            className="px-3 py-2 min-h-11 border border-[#2a2520] bg-[#0a0807] text-[#f3ece1] font-mono text-[11px] uppercase tracking-wider hover:border-[#d97644] transition-colors"
+          >
+            + Agregar servicio
+          </button>
+          <p className="text-xs text-[#5c554c]">
+            {services.length > 1
+              ? "Cada servicio tiene su propia meta independiente. El contador de fidelidad se lleva por separado para cada servicio."
+              : `Con 1 solo servicio se usa la meta global de ${formData.requiredCuts} configurada arriba.`}
+          </p>
+        </div>
+      </div>
+
       {/* Textos y Beneficios por Nivel */}
       <div className="bg-[#131110] border border-[#2a2520] p-6 space-y-6">
         <div>
@@ -539,21 +688,27 @@ export default function ConfigForm({ initialData, isPremium }: SettingsProps) {
           </p>
         </div>
 
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={formData.allowTransfers}
-            onChange={(e) =>
-              setFormData((prev) => ({ ...prev, allowTransfers: e.target.checked }))
-            }
-            style={{ accentColor: terms.accentColor }}
-            className="mt-1"
-          />
-          <span className="text-sm text-[#a89e90] font-sans">
-            Permitir transferir {terms.rewardUnitPlural} entre clientes (referidos).
-            Si lo desmarcas, la tarjeta de {terms.rewardUnitPlural} será intransferible.
-          </span>
-        </label>
+        {services.length <= 1 ? (
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={formData.allowTransfers}
+              onChange={(e) =>
+                setFormData((prev) => ({ ...prev, allowTransfers: e.target.checked }))
+              }
+              style={{ accentColor: terms.accentColor }}
+              className="mt-1"
+            />
+            <span className="text-sm text-[#a89e90] font-sans">
+              Permitir transferir {terms.rewardUnitPlural} entre clientes (referidos).
+              Si lo desmarcas, la tarjeta de {terms.rewardUnitPlural} será intransferible.
+            </span>
+          </label>
+        ) : (
+          <p className="text-sm text-[#a89e90] font-sans">
+            🔒 Con varios servicios activos las transferencias entre clientes están deshabilitadas.
+          </p>
+        )}
       </div>
 
       {/* Duración de la Visita */}
