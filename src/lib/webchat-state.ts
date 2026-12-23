@@ -53,17 +53,24 @@ export interface WebChatState {
   };
 }
 
-function toStaff(member: {
-  id: string;
-  name: string;
-  role: string;
-  photoUrl: string | null;
-}): WebChatStaff {
+function toStaff(
+  member: {
+    id: string;
+    name: string;
+    role: string;
+    photoUrl: string | null;
+  },
+  barbershopId: string
+): WebChatStaff {
   return {
     id: member.id,
     name: member.name,
     role: member.role || "BARBER",
-    photoUrl: member.photoUrl || null,
+    // La foto se sirve por endpoint propio (binario) en vez de incrustar
+    // base64 de varios MB dentro del JSON de estado.
+    photoUrl: member.photoUrl
+      ? `/api/webchat/${barbershopId}/staff-photo/${member.id}`
+      : null,
   };
 }
 
@@ -267,8 +274,8 @@ export async function getWebChatState(
     step,
     message,
     progress,
-    assignedStaff: assignedStaff ? toStaff(assignedStaff) : null,
-    staffOptions: staffMembers.map(toStaff),
+    assignedStaff: assignedStaff ? toStaff(assignedStaff, barbershopId) : null,
+    staffOptions: staffMembers.map((m) => toStaff(m, barbershopId)),
     serviceName:
       isMultiService && selectedService ? selectedService.name : null,
   };
