@@ -221,7 +221,7 @@ export default function WebChat({
   barbershopLogoUrl,
   staffId,
 }: WebChatProps) {
-  const storageKey = `barberos:webchat:v3:${barbershopId}`;
+  const storageKey = `barberos:webchat:v4:${barbershopId}`;
 
   const [phase, setPhase] = useState<Phase>("loading");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -247,6 +247,7 @@ export default function WebChat({
   const lastActionAtRef = useRef(0);
   const pollSeqRef = useRef(0);
   const initialSyncDoneRef = useRef(false);
+  const submitBusyRef = useRef(false);
 
   const appendMessage = useCallback((role: "bot" | "user", text: string) => {
     setMessages((prev) => [...prev, makeMessage(role, text)]);
@@ -353,6 +354,7 @@ export default function WebChat({
   // Limpiar la sesión y empezar un check-in nuevo desde cero.
   const startNewCheckIn = () => {
     actionBusyRef.current = false;
+    submitBusyRef.current = false;
     pollSeqRef.current += 1;
     initialSyncDoneRef.current = false;
     try {
@@ -429,8 +431,9 @@ export default function WebChat({
 
       initialSyncDoneRef.current = true;
       setToken(sessionToken);
-      setMessages((prev) => [
-        ...prev,
+      // Iniciar la conversación limpia para este check-in (evita prompts de
+      // visitas anteriores queden mezclados).
+      setMessages([
         makeMessage("bot", greeting),
         makeMessage("user", data.userMessage),
       ]);
@@ -460,7 +463,7 @@ export default function WebChat({
 
   const handlePhoneSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (submitBusyRef.current) return;
     setError(null);
 
     const digits = phone.replace(/\D/g, "");
@@ -469,6 +472,7 @@ export default function WebChat({
       return;
     }
 
+    submitBusyRef.current = true;
     setBusy(true);
     try {
       const res = await fetch(`/api/webchat/${barbershopId}/identify`, {
@@ -497,13 +501,14 @@ export default function WebChat({
         err instanceof Error ? err.message : "No se pudo verificar tu número."
       );
     } finally {
+      submitBusyRef.current = false;
       setBusy(false);
     }
   };
 
   const handleNameSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (submitBusyRef.current) return;
     setError(null);
 
     const trimmedName = nameInput.trim();
@@ -512,6 +517,7 @@ export default function WebChat({
       return;
     }
 
+    submitBusyRef.current = true;
     setBusy(true);
     try {
       const res = await fetch(`/api/webchat/${barbershopId}/identify`, {
@@ -537,6 +543,7 @@ export default function WebChat({
         err instanceof Error ? err.message : "No se pudo registrar tu nombre."
       );
     } finally {
+      submitBusyRef.current = false;
       setBusy(false);
     }
   };
@@ -846,6 +853,14 @@ export default function WebChat({
 
   const step = flowState?.step || "NONE";
 
+  // El control interactivo se muestra en la burbuja más reciente de ese tipo,
+  // sin depender de que el visitId guardado coincida (evita quedar trabado si
+  // hubo un check-in anterior o una sesión restaurada).
+  const lastPromptIdByKind = new Map<PromptKind, string>();
+  messages.forEach((msg) => {
+    if (msg.prompt) lastPromptIdByKind.set(msg.prompt.kind, msg.id);
+  });
+
   return (
     <main className="min-h-dvh bg-[#0a0807] flex justify-center sm:py-6">
       <div className="w-full sm:max-w-md flex flex-col h-dvh sm:h-[calc(100dvh-3rem)] bg-[#131110] sm:border sm:border-[#2a2520] sm:rounded-2xl overflow-hidden">
@@ -930,7 +945,7 @@ export default function WebChat({
                 flowState !== null &&
                 kind !== "approval" &&
                 flowState.step === (kind as FlowStep) &&
-                msg.prompt.visitId === flowState.visitId;
+                lastPromptIdByKind.get(kind) === msg.id;
               return (
                 <div key={msg.id} className="flex justify-start">
                   <div className="max-w-[90%] px-3.5 py-2.5 text-[15px] leading-relaxed shadow-sm bg-[#1c1917] text-[#f3ece1] border border-[#2a2520] rounded-2xl rounded-tl-sm">

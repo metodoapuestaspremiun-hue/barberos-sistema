@@ -91,7 +91,7 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
       {/* Limpia sesiones viejas del chat web que hayan quedado atascadas */}
       <script
         dangerouslySetInnerHTML={{
-          __html: `try{localStorage.removeItem("barberos:webchat:${barbershop.id}");localStorage.removeItem("barberos:webchat:v2:${barbershop.id}");}catch(e){}`,
+          __html: `try{localStorage.removeItem("barberos:webchat:${barbershop.id}");localStorage.removeItem("barberos:webchat:v2:${barbershop.id}");localStorage.removeItem("barberos:webchat:v3:${barbershop.id}");}catch(e){}`,
         }}
       />
       <WebChat
