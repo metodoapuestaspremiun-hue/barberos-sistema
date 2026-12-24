@@ -21,6 +21,16 @@ type Phase = "loading" | "phone" | "name" | "chat";
 
 type PromptKind = "approval" | "staff" | "rating" | "feedback" | "review" | "done";
 
+// Mapa explícito: el prompt usa minúsculas y el FlowStep del servidor mayúsculas.
+const FLOW_STEP_BY_KIND: Record<PromptKind, FlowStep | null> = {
+  approval: null,
+  staff: "STAFF",
+  rating: "RATING",
+  feedback: "FEEDBACK",
+  review: "REVIEW",
+  done: "DONE",
+};
+
 interface ChatMessage {
   id: string;
   role: "bot" | "user";
@@ -943,8 +953,7 @@ export default function WebChat({
               const kind = msg.prompt.kind;
               const active =
                 flowState !== null &&
-                kind !== "approval" &&
-                flowState.step === (kind as FlowStep) &&
+                FLOW_STEP_BY_KIND[kind] === flowState.step &&
                 lastPromptIdByKind.get(kind) === msg.id;
               return (
                 <div key={msg.id} className="flex justify-start">
