@@ -87,13 +87,21 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
   const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
 
   return (
-    <WebChat
-      barbershopId={barbershop.id}
-      barbershopName={barbershop.name}
-      barbershopLogoUrl={barbershop.logoUrl || null}
-      staffId={staffId}
-      rewardUnitSingular={terms.rewardUnitSingular}
-      rewardUnitPlural={terms.rewardUnitPlural}
-    />
+    <>
+      {/* Limpia sesiones viejas del chat web que hayan quedado atascadas */}
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `try{localStorage.removeItem("barberos:webchat:${barbershop.id}");localStorage.removeItem("barberos:webchat:v2:${barbershop.id}");}catch(e){}`,
+        }}
+      />
+      <WebChat
+        barbershopId={barbershop.id}
+        barbershopName={barbershop.name}
+        barbershopLogoUrl={barbershop.logoUrl || null}
+        staffId={staffId}
+        rewardUnitSingular={terms.rewardUnitSingular}
+        rewardUnitPlural={terms.rewardUnitPlural}
+      />
+    </>
   );
 }
