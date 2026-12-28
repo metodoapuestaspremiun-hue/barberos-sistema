@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
+import { sendBarbershopWhatsAppReply } from "@/lib/whatsapp-sender";
 import { buildApprovalMessage } from "@/lib/visit-messages";
+import {
+  buildRatingListReply,
+  buildStaffListReply,
+  type WhatsAppReply,
+} from "@/lib/whatsapp-reply";
 import {
   ensureDefaultService,
   getActiveServices,
@@ -168,7 +173,12 @@ export async function POST(request: NextRequest) {
         : Promise.resolve(null),
     ]);
 
-    // Construir mensaje de aprobación (compartido con el chat web)
+    // Chechebarber (Zernio) usa botones/listas nativas de WhatsApp y una barra
+    // de progreso más limpia. Los demás negocios mantienen el mensaje de siempre.
+    const isZernio = barbershop.whatsappProvider === "ZERNIO";
+    const canUseInteractiveStaffList =
+      isZernio && hasStaffOptions && staffMembers.length <= 10;
+
     const message = buildApprovalMessage({
       barbershop,
       customer: updatedCustomer,
@@ -184,17 +194,34 @@ export async function POST(request: NextRequest) {
             isMultiService: true,
           }
         : null,
+      options: isZernio
+        ? {
+            progressStyle: "modern",
+            ...(canUseInteractiveStaffList
+              ? { staffPrompt: "question" as const }
+              : {}),
+          }
+        : undefined,
     });
+
+    let reply: WhatsAppReply = { type: "text", text: message };
+    if (isZernio) {
+      if (canUseInteractiveStaffList) {
+        reply = buildStaffListReply(message, staffMembers);
+      } else if (!hasStaffOptions) {
+        reply = buildRatingListReply(message);
+      }
+    }
 
     // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación.
     // En check-ins WEB el mensaje se entrega por el polling del chat web, no por WhatsApp.
     if (visit.checkinMethod !== "WEB") {
       after(async () => {
         try {
-          await sendBarbershopWhatsAppMessage({
+          await sendBarbershopWhatsAppReply({
             barbershop,
             to: customer.whatsapp,
-            message,
+            reply,
           });
         } catch (error) {
           console.error("[Approve API] Error enviando WhatsApp en segundo plano:", error);

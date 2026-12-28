@@ -1,9 +1,17 @@
-export function getProgressBar(current: number, target: number): string {
-  const filled = "█";
-  const empty = "░";
-  const filledCount = Math.min(current, target);
-  const emptyCount = target - filledCount;
+export function getProgressBar(
+  current: number,
+  target: number,
+  style: "classic" | "modern" = "classic"
+): string {
+  const filledCount = Math.min(Math.max(current, 0), target);
+  const emptyCount = Math.max(target - filledCount, 0);
 
-  const bar = filled.repeat(filledCount) + empty.repeat(emptyCount);
+  if (style === "modern") {
+    const bar = "▰".repeat(filledCount) + "▱".repeat(emptyCount);
+    const percentage = target > 0 ? Math.round((filledCount / target) * 100) : 0;
+    return `${bar} ${current} de ${target} (${percentage}%)`;
+  }
+
+  const bar = "█".repeat(filledCount) + "░".repeat(emptyCount);
   return `[${bar}] ${current} de ${target}`;
 }

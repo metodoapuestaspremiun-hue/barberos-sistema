@@ -47,11 +47,16 @@ export function buildApprovalMessage(params: {
   staffMembers: StaffMember[];
   staffId?: string | null;
   service?: ApprovalServiceInfo | null;
+  options?: {
+    progressStyle?: "classic" | "modern";
+    staffPrompt?: "full" | "question" | "none";
+  };
 }): string {
-  const { barbershop, customer, profile, staffMembers, staffId, service } = params;
+  const { barbershop, customer, profile, staffMembers, staffId, service, options } = params;
 
   const alreadyHasStaff = !!staffId;
   const hasStaffOptions = staffMembers.length > 0 && !alreadyHasStaff;
+  const progressStyle = options?.progressStyle ?? "classic";
 
   let message = "";
 
@@ -63,7 +68,7 @@ export function buildApprovalMessage(params: {
       service.cutsCount > 0 && service.cutsCount % requiredCuts === 0
         ? requiredCuts
         : service.cutsCount % requiredCuts;
-    const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts);
+    const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts, progressStyle);
     const remaining = requiredCuts - cutsInCurrentCycle;
 
     if (cutsInCurrentCycle >= requiredCuts) {
@@ -93,7 +98,7 @@ export function buildApprovalMessage(params: {
           ? requiredCuts
           : customer.cutsCount % requiredCuts;
 
-      const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts);
+      const progressBar = getProgressBar(cutsInCurrentCycle, requiredCuts, progressStyle);
       const remaining = requiredCuts - cutsInCurrentCycle;
 
       if (cutsInCurrentCycle >= requiredCuts) {
@@ -105,10 +110,14 @@ export function buildApprovalMessage(params: {
   }
 
   if (hasStaffOptions) {
-    const optionsText = staffMembers
-      .map((s, idx) => `${idx + 1}. ${s.name}`)
-      .join("\n");
-    message += `\n\nAntes de finalizar, ¿quién te atendió hoy?\n\n${optionsText}\n\nResponde con el nombre o número.`;
+    if (options?.staffPrompt === "question") {
+      message += `\n\nAntes de finalizar, ¿quién te atendió hoy?`;
+    } else if (options?.staffPrompt !== "none") {
+      const optionsText = staffMembers
+        .map((s, idx) => `${idx + 1}. ${s.name}`)
+        .join("\n");
+      message += `\n\nAntes de finalizar, ¿quién te atendió hoy?\n\n${optionsText}\n\nResponde con el nombre o número.`;
+    }
   } else {
     const assignedStaff = staffId
       ? staffMembers.find((s) => s.id === staffId)

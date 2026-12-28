@@ -3,6 +3,13 @@ import { generateBoxCode } from "@/lib/boxcode";
 import { getEcuadorHour } from "@/lib/time-ec";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
 import { notifyNewCheckInAfterResponse } from "@/lib/notifications";
+import {
+  buildRatingListReply,
+  buildStaffListReply,
+  parseRatingInteractiveId,
+  parseStaffInteractiveId,
+  type WhatsAppReply,
+} from "@/lib/whatsapp-reply";
 
 export interface FlowBarbershop {
   id: string;
@@ -11,6 +18,8 @@ export interface FlowBarbershop {
   currentBoxCode?: string | null;
   evolutionInstance: string;
   evolutionApiKey: string;
+  whatsappProvider?: string | null;
+  zernioAccountId?: string | null;
   googleMapsUrl?: string | null;
 }
 
@@ -154,9 +163,11 @@ export async function processCustomerReply(params: {
   barbershop: FlowBarbershop;
   customer: FlowCustomer;
   messageText: string;
+  interactiveId?: string | null;
   latestVisit?: { id: string; status: string; rating: number | null } | null;
-}): Promise<{ reply: string | null }> {
-  const { barbershop, customer, messageText, latestVisit } = params;
+}): Promise<{ reply: string | null; replyPayload?: WhatsAppReply | null }> {
+  const { barbershop, customer, messageText, interactiveId, latestVisit } = params;
+  const isZernio = barbershop.whatsappProvider === "ZERNIO";
 
   // Máquina de estados para selección de profesional o calificaciones
   if (customer.sessionState === "AWAITING_STAFF") {
@@ -180,27 +191,44 @@ export async function processCustomerReply(params: {
         barbershop,
         customer: { ...customer, sessionState: "AWAITING_RATING" },
         messageText,
+        interactiveId,
         latestVisit,
       });
     }
 
     let selectedStaff = null;
-    const inputNumber = parseInt(messageText.trim(), 10);
+    const staffIdFromInteractive = parseStaffInteractiveId(interactiveId);
 
-    if (!isNaN(inputNumber) && inputNumber >= 1 && inputNumber <= staffMembers.length) {
-      selectedStaff = staffMembers[inputNumber - 1];
-    } else {
-      selectedStaff = staffMembers.find((s) =>
-        messageText.toLowerCase().includes(s.name.toLowerCase())
-      );
+    if (staffIdFromInteractive) {
+      selectedStaff =
+        staffMembers.find((s) => s.id === staffIdFromInteractive) || null;
+    }
+
+    if (!selectedStaff) {
+      const inputNumber = parseInt(messageText.trim(), 10);
+      if (!isNaN(inputNumber) && inputNumber >= 1 && inputNumber <= staffMembers.length) {
+        selectedStaff = staffMembers[inputNumber - 1];
+      } else {
+        selectedStaff = staffMembers.find((s) =>
+          messageText.toLowerCase().includes(s.name.toLowerCase())
+        );
+      }
     }
 
     if (!selectedStaff && staffMembers.length > 0) {
       const optionsText = staffMembers
         .map((s, idx) => `${idx + 1}. ${s.name}`)
         .join("\n");
+      const retryPrompt = `Por favor, elige el número de la persona que te atendió hoy:\n\n${optionsText}`;
       return {
-        reply: `Por favor, elige el número de la persona que te atendió hoy:\n\n${optionsText}`,
+        reply: retryPrompt,
+        replyPayload:
+          isZernio && staffMembers.length <= 10
+            ? buildStaffListReply(
+                "Por favor, elige a la persona que te atendió hoy:",
+                staffMembers
+              )
+            : null,
       };
     }
 
@@ -217,12 +245,18 @@ export async function processCustomerReply(params: {
       }),
     ]);
 
+    const ratingPrompt = `¡Excelente! Por último, del 1 al 5, ¿cómo calificas tu servicio con ${selectedStaff ? selectedStaff.name : "nosotros"} hoy? ⭐`;
     return {
-      reply: `¡Excelente! Por último, del 1 al 5, ¿cómo calificas tu servicio con ${selectedStaff ? selectedStaff.name : "nosotros"} hoy? ⭐`,
+      reply: ratingPrompt,
+      replyPayload: isZernio ? buildRatingListReply(ratingPrompt) : null,
     };
   }
 
   if (customer.sessionState === "AWAITING_FEEDBACK") {
+    if (!messageText.trim()) {
+      return { reply: null };
+    }
+
     const lastVisitPromise =
       latestVisit !== undefined
         ? Promise.resolve(
@@ -255,18 +289,31 @@ export async function processCustomerReply(params: {
   }
 
   if (customer.sessionState === "AWAITING_RATING") {
-    const ratingMatch = messageText.match(/\d/);
-    if (!ratingMatch) {
-      return {
-        reply: "Por favor, envía un número del 1 al 5 para calificar tu experiencia.",
-      };
-    }
+    let rating = parseRatingInteractiveId(interactiveId);
 
-    const rating = parseInt(ratingMatch[0], 10);
-    if (rating < 1 || rating > 5) {
-      return {
-        reply: "La calificación debe ser del 1 al 5. Intenta de nuevo.",
-      };
+    if (rating === null) {
+      const ratingMatch = messageText.match(/\d/);
+      if (!ratingMatch) {
+        const retryText =
+          "Por favor, envía un número del 1 al 5 para calificar tu experiencia.";
+        return {
+          reply: retryText,
+          replyPayload: isZernio
+            ? buildRatingListReply("Por favor, elige una calificación del 1 al 5:")
+            : null,
+        };
+      }
+
+      rating = parseInt(ratingMatch[0], 10);
+      if (rating < 1 || rating > 5) {
+        const retryText = "La calificación debe ser del 1 al 5. Intenta de nuevo.";
+        return {
+          reply: retryText,
+          replyPayload: isZernio
+            ? buildRatingListReply("La calificación debe ser del 1 al 5. Elige una opción:")
+            : null,
+        };
+      }
     }
 
     const lastVisitPromise =
@@ -309,9 +356,20 @@ export async function processCustomerReply(params: {
       const reviewUrl =
         barbershop.googleMapsUrl ||
         `${process.env.NEXT_PUBLIC_BASE_URL || "http://www.barberosplus.com"}/r/${barbershop.id}`;
-      return {
-        reply: `¡Nos alegra muchísimo que tu experiencia haya sido de 5 estrellas! ⭐⭐⭐⭐⭐\n\n¿Nos ayudarías un mundo dejando tu opinión pública en Google? Solo toma 10 segundos:\n👉 ${reviewUrl}\n\n¡Gracias por preferirnos! ✂️`,
-      };
+      const reviewReply = `¡Nos alegra muchísimo que tu experiencia haya sido de 5 estrellas! ⭐⭐⭐⭐⭐\n\n¿Nos ayudarías un mundo dejando tu opinión pública en Google? Solo toma 10 segundos:\n👉 ${reviewUrl}\n\n¡Gracias por preferirnos! ✂️`;
+
+      const ctaUrl = reviewUrl.replace(/^http:\/\//i, "https://");
+      const replyPayload: WhatsAppReply | null =
+        isZernio && /^https?:\/\//i.test(ctaUrl)
+          ? {
+              type: "cta_url",
+              text: "¡Nos alegra muchísimo que tu experiencia haya sido de 5 estrellas! ⭐⭐⭐⭐⭐\n\n¿Nos ayudarías dejando tu opinión pública en Google? Solo toma 10 segundos.\n\n¡Gracias por preferirnos! ✂️",
+              buttonLabel: "Dejar reseña",
+              url: ctaUrl,
+            }
+          : null;
+
+      return { reply: reviewReply, replyPayload };
     }
 
     return {

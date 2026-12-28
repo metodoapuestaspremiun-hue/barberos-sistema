@@ -24,6 +24,22 @@ export function formatZernioPhone(to: string): string {
   return `+${digits}`;
 }
 
+export interface ZernioButton {
+  type?: "postback" | "url" | "phone";
+  title: string;
+  payload?: string;
+  url?: string;
+  phone?: string;
+}
+
+export interface SendZernioPayloadParams {
+  accountId: string;
+  to: string;
+  message?: string;
+  buttons?: ZernioButton[];
+  interactive?: Record<string, unknown>;
+}
+
 export interface SendZernioMessageParams {
   accountId: string;
   to: string;
@@ -31,23 +47,30 @@ export interface SendZernioMessageParams {
 }
 
 /**
- * Envía un mensaje de texto por WhatsApp Cloud API a través de Zernio.
- * Solo sirve dentro de la ventana de 24 horas (respuestas a mensajes del cliente).
- * Para iniciar conversaciones fuera de ventana se requiere una plantilla aprobada.
+ * Envía un mensaje (texto, botones o interactivo) por WhatsApp Cloud API a
+ * través de Zernio. Solo sirve dentro de la ventana de 24 horas (respuestas a
+ * mensajes del cliente).
  */
-export async function sendZernioMessage({
+export async function sendZernioPayload({
   accountId,
   to,
   message,
-}: SendZernioMessageParams): Promise<void> {
+  buttons,
+  interactive,
+}: SendZernioPayloadParams): Promise<void> {
   const apiKey = getZernioApiKey();
   const idempotencyKey = crypto.randomUUID();
   const url = `${ZERNIO_API_BASE_URL}/messages`;
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     accountId,
     to: formatZernioPhone(to),
-    message,
-  });
+  };
+
+  if (message !== undefined) payload.message = message;
+  if (buttons !== undefined) payload.buttons = buttons;
+  if (interactive !== undefined) payload.interactive = interactive;
+
+  const body = JSON.stringify(payload);
 
   let lastError: unknown;
 
@@ -99,6 +122,17 @@ export async function sendZernioMessage({
   throw lastError instanceof Error
     ? lastError
     : new Error("[Zernio API] No se pudo enviar el mensaje después de reintentar");
+}
+
+/**
+ * Envía un mensaje de texto plano por WhatsApp Cloud API a través de Zernio.
+ */
+export async function sendZernioMessage({
+  accountId,
+  to,
+  message,
+}: SendZernioMessageParams): Promise<void> {
+  await sendZernioPayload({ accountId, to, message });
 }
 
 export interface ZernioAccountStatus {

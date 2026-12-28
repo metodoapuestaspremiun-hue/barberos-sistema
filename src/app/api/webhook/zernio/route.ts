@@ -5,8 +5,9 @@ import {
   normalizeWhatsapp,
   sanitizePhone,
 } from "@/lib/phone";
-import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
+import { sendBarbershopWhatsAppReply } from "@/lib/whatsapp-sender";
 import { handleInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
+import type { WhatsAppReply } from "@/lib/whatsapp-reply";
 
 interface ZernioWebhookEvent {
   id?: string;
@@ -35,6 +36,9 @@ interface ZernioWebhookEvent {
     };
     metadata?: Record<string, unknown> & {
       standby?: boolean;
+      interactiveId?: string;
+      interactiveType?: string;
+      buttonPayload?: string;
     };
   };
 }
@@ -163,24 +167,36 @@ async function processZernioEvent(event: ZernioWebhookEvent) {
   const messageText =
     typeof object.message === "string" ? object.message.trim() : "";
 
-  if (!messageText) {
+  const metadata = event.data?.metadata;
+  const interactiveId =
+    typeof metadata?.interactiveId === "string"
+      ? metadata.interactiveId
+      : typeof metadata?.buttonPayload === "string"
+      ? metadata.buttonPayload
+      : null;
+
+  if (!messageText && !interactiveId) {
     return;
   }
 
-  const { reply } = await handleInboundWhatsAppMessage({
+  const { reply, replyPayload } = await handleInboundWhatsAppMessage({
     barbershop,
     whatsapp,
     messageText,
     pushName: object.senderName || null,
+    interactiveId,
   });
 
-  if (reply) {
+  const outboundReply: WhatsAppReply | null =
+    replyPayload ?? (reply ? { type: "text", text: reply } : null);
+
+  if (outboundReply) {
     after(async () => {
       try {
-        await sendBarbershopWhatsAppMessage({
+        await sendBarbershopWhatsAppReply({
           barbershop,
           to: whatsapp,
-          message: reply,
+          reply: outboundReply,
         });
       } catch (error) {
         console.error(

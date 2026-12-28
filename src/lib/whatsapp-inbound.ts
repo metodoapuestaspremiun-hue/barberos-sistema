@@ -1,12 +1,19 @@
 import type { Barbershop } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { performCheckIn, processCustomerReply } from "@/lib/checkin-flow";
+import type { WhatsAppReply } from "@/lib/whatsapp-reply";
 
 export interface InboundWhatsAppMessageParams {
   barbershop: Barbershop;
   whatsapp: string;
   messageText: string;
   pushName?: string | null;
+  interactiveId?: string | null;
+}
+
+export interface InboundWhatsAppResult {
+  reply: string | null;
+  replyPayload?: WhatsAppReply | null;
 }
 
 /**
@@ -22,9 +29,10 @@ export async function handleInboundWhatsAppMessage({
   whatsapp,
   messageText,
   pushName,
-}: InboundWhatsAppMessageParams): Promise<{ reply: string | null }> {
-  const trimmedMessage = messageText.trim();
-  if (!trimmedMessage) {
+  interactiveId,
+}: InboundWhatsAppMessageParams): Promise<InboundWhatsAppResult> {
+  const trimmedMessage = (messageText || "").trim();
+  if (!trimmedMessage && !interactiveId) {
     return { reply: null };
   }
 
@@ -97,7 +105,7 @@ export async function handleInboundWhatsAppMessage({
       channel: "whatsapp",
     });
 
-    return { reply };
+    return { reply, replyPayload: { type: "text", text: reply } };
   }
 
   // Si no es CHECKIN ni genérico, validamos que el cliente exista en el sistema
@@ -105,11 +113,12 @@ export async function handleInboundWhatsAppMessage({
     return { reply: null };
   }
 
-  const { reply } = await processCustomerReply({
+  const { reply, replyPayload } = await processCustomerReply({
     barbershop,
     customer,
     messageText: trimmedMessage,
+    interactiveId,
   });
 
-  return { reply };
+  return { reply, replyPayload: replyPayload ?? null };
 }
