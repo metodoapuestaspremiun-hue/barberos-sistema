@@ -3,6 +3,7 @@ import { deleteSession } from "@/lib/session";
 import { getPanelContext } from "@/lib/panel-context";
 import PanelNav from "@/components/panel/PanelNav";
 import DirectorChatWidget from "@/components/panel/DirectorChatWidget";
+import ApprovalQueue from "@/components/ApprovalQueue";
 import { AudioPlayerProvider } from "@/context/AudioPlayerContext";
 import BarberMusicPlayer from "@/components/panel/music/BarberMusicPlayer";
 
@@ -17,7 +18,7 @@ export default async function PanelLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { barbershop, isPremium, terms } = await getPanelContext();
+  const { session, barbershop, isPremium, terms } = await getPanelContext();
 
   const isGabinete = (barbershop?.vertical || "").toUpperCase() === "GABINETE" || (barbershop?.vertical || "").toUpperCase() === "SALON" || (barbershop?.vertical || "").toUpperCase() === "ESTILISTA";
 
@@ -53,6 +54,9 @@ export default async function PanelLayout({
             {children}
           </div>
         </main>
+
+        {/* Cola de aprobaciones de check-in: visible en todas las pantallas del panel */}
+        <ApprovalQueue barbershopId={barbershop?.id ?? session.barbershopId} />
 
         {/* Reproductor de Música Integrado en Barberos Plus */}
         <BarberMusicPlayer />

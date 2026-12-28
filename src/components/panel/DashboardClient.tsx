@@ -10,7 +10,6 @@ import ProgressRing from "@/components/redesign/ProgressRing";
 import TabsCarousel from "@/components/redesign/TabsCarousel";
 import RegisterVisitButton from "@/components/RegisterVisitButton";
 import ExportDataButton from "@/components/panel/ExportDataButton";
-import ApprovalQueue from "@/components/ApprovalQueue";
 import DirectorWidget from "@/components/panel/DirectorWidget";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
 
@@ -476,9 +475,6 @@ export default function DashboardClient({
           </GlassCard>
         </div>
       )}
-
-      {/* COLA DE APROBACIONES (siempre visible) */}
-      <ApprovalQueue barbershopId={barbershopId} />
 
       {/* DIRECTOR IA — EXCLUSIVO PARA PREMIUM */}
       {isPremium && (
