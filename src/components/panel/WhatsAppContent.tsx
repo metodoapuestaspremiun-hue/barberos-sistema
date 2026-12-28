@@ -14,6 +14,7 @@ export default function WhatsAppContent({
   customTerms?: string | null;
 }) {
   const [status, setStatus] = useState<"LOADING" | "CONNECTED" | "WAITING_QR" | "DISCONNECTED" | "ERROR">("LOADING");
+  const [provider, setProvider] = useState<"EVOLUTION" | "ZERNIO">("EVOLUTION");
   const [qrcode, setQrcode] = useState<string | null>(null);
   const [connectedNumber, setConnectedNumber] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -22,24 +23,30 @@ export default function WhatsAppContent({
 
   const [loadingQR, setLoadingQR] = useState(false);
 
-  const fetchStatus = async () => {
+  const fetchStatus = async (): Promise<{
+    status: "CONNECTED" | "WAITING_QR" | "DISCONNECTED" | "ERROR";
+    provider: "EVOLUTION" | "ZERNIO";
+  }> => {
     try {
       const res = await fetch("/api/barbershop/status");
       if (res.ok) {
         const data = await res.json();
+        const nextProvider: "EVOLUTION" | "ZERNIO" =
+          data.provider === "ZERNIO" ? "ZERNIO" : "EVOLUTION";
         setStatus(data.status);
+        setProvider(nextProvider);
         setConnectedNumber(data.whatsappConnected);
         if (data.barbershopId) {
           setBarbershopId(data.barbershopId);
         }
-        return data.status;
+        return { status: data.status, provider: nextProvider };
       } else {
         setStatus("ERROR");
       }
     } catch {
       setStatus("ERROR");
     }
-    return "ERROR";
+    return { status: "ERROR", provider: "EVOLUTION" };
   };
 
   const fetchQR = async () => {
@@ -63,8 +70,12 @@ export default function WhatsAppContent({
   useEffect(() => {
     let isMounted = true;
     const init = async () => {
-      const currentStatus = await fetchStatus();
-      if (isMounted && currentStatus !== "CONNECTED") {
+      const result = await fetchStatus();
+      if (
+        isMounted &&
+        result.status !== "CONNECTED" &&
+        result.provider !== "ZERNIO"
+      ) {
         fetchQR();
       }
     };
@@ -78,16 +89,18 @@ export default function WhatsAppContent({
       if (status === "CONNECTED") return;
 
       statusInterval = setInterval(async () => {
-        const newStatus = await fetchStatus();
-        if (newStatus === "CONNECTED") {
+        const result = await fetchStatus();
+        if (result.status === "CONNECTED") {
           setQrcode(null);
           stopPolling();
         }
       }, 6000);
 
-      qrInterval = setInterval(async () => {
-        fetchQR();
-      }, 30000);
+      if (provider !== "ZERNIO") {
+        qrInterval = setInterval(async () => {
+          fetchQR();
+        }, 30000);
+      }
     };
 
     const stopPolling = () => {
@@ -105,8 +118,11 @@ export default function WhatsAppContent({
       }
     };
 
-    if (!document.hidden && status !== "CONNECTED") {
-      startPolling();
+    if (!document.hidden) {
+      init();
+      if (status !== "CONNECTED") {
+        startPolling();
+      }
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -116,7 +132,7 @@ export default function WhatsAppContent({
       stopPolling();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [status]);
+  }, [status, provider]);
 
   const handleManualCheck = async () => {
     setChecking(true);
@@ -174,43 +190,56 @@ export default function WhatsAppContent({
                 Número vinculado: <span style={{ color: terms.accentColor }}>+{connectedNumber}</span>
               </p>
             )}
+            {provider === "ZERNIO" && (
+              <p className="font-mono text-xs text-[#5c554c]">
+                Conexión vía WhatsApp Cloud API (Zernio)
+              </p>
+            )}
             <p className="font-mono text-xs text-[#5c554c] max-w-sm mx-auto leading-relaxed">
               El sistema está listo y procesará los mensajes de fidelización y check-in que envíen tus clientes.
             </p>
           </div>
         ) : (
           <div className="space-y-6 flex flex-col items-center">
-            <p className="font-mono text-xs text-[#a89e90] text-center max-w-md leading-relaxed">
-              Escanea el código QR desde la aplicación de WhatsApp de tu celular (Dispositivos Vinculados) para activar el sistema de fidelidad de tu {terms.businessTypeName.toLowerCase()}.
-            </p>
-
-            {qrcode ? (
-              <div className="bg-[#f3ece1] p-4 border border-[#2a2520] relative">
-                <img
-                  src={qrcode}
-                  alt="WhatsApp QR Code"
-                  className="w-64 h-64"
-                />
-              </div>
-            ) : (
-              <div className="w-64 h-64 bg-[#0a0807] border border-[#2a2520] flex flex-col items-center justify-center gap-3">
-                <span style={{ borderColor: terms.accentColor, borderTopColor: 'transparent' }} className="w-6 h-6 border-2 rounded-full animate-spin" />
-                <span className="font-mono text-[10px] text-[#5c554c] tracking-widest uppercase">
-                  Generando QR...
-                </span>
-              </div>
-            )}
-
-            <div className="text-center space-y-2">
-              <p className="font-mono text-[10px] text-[#5c554c] uppercase tracking-wider">
-                Si el código expira, usa el botón de abajo para recargar uno nuevo.
+            {provider === "ZERNIO" ? (
+              <p className="font-mono text-xs text-[#a89e90] text-center max-w-md leading-relaxed">
+                Este negocio usa WhatsApp Cloud API (Zernio). La conexión no se realiza por QR de Evolution; revisa el estado en Zernio o pulsa “Actualizar Estado”.
               </p>
-            </div>
+            ) : (
+              <>
+                <p className="font-mono text-xs text-[#a89e90] text-center max-w-md leading-relaxed">
+                  Escanea el código QR desde la aplicación de WhatsApp de tu celular (Dispositivos Vinculados) para activar el sistema de fidelidad de tu {terms.businessTypeName.toLowerCase()}.
+                </p>
+
+                {qrcode ? (
+                  <div className="bg-[#f3ece1] p-4 border border-[#2a2520] relative">
+                    <img
+                      src={qrcode}
+                      alt="WhatsApp QR Code"
+                      className="w-64 h-64"
+                    />
+                  </div>
+                ) : (
+                  <div className="w-64 h-64 bg-[#0a0807] border border-[#2a2520] flex flex-col items-center justify-center gap-3">
+                    <span style={{ borderColor: terms.accentColor, borderTopColor: 'transparent' }} className="w-6 h-6 border-2 rounded-full animate-spin" />
+                    <span className="font-mono text-[10px] text-[#5c554c] tracking-widest uppercase">
+                      Generando QR...
+                    </span>
+                  </div>
+                )}
+
+                <div className="text-center space-y-2">
+                  <p className="font-mono text-[10px] text-[#5c554c] uppercase tracking-wider">
+                    Si el código expira, usa el botón de abajo para recargar uno nuevo.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         )}
 
         <div className="flex justify-between items-center pt-4 border-t border-[#2a2520]">
-          {status !== "CONNECTED" ? (
+          {status !== "CONNECTED" && provider !== "ZERNIO" ? (
             <button
               onClick={fetchQR}
               disabled={loadingQR}

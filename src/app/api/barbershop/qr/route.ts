@@ -11,11 +11,22 @@ export async function GET(request: NextRequest) {
 
     const barbershop = await prisma.barbershop.findUnique({
       where: { id: barbershopId },
-      select: { evolutionInstance: true },
+      select: { evolutionInstance: true, whatsappProvider: true },
     });
 
     if (!barbershop) {
       return NextResponse.json({ error: "Barbería no encontrada" }, { status: 404 });
+    }
+
+    if (barbershop.whatsappProvider === "ZERNIO") {
+      return NextResponse.json(
+        {
+          error:
+            "Este negocio usa WhatsApp Cloud API (Zernio) y no requiere un código QR de Evolution.",
+          provider: "ZERNIO",
+        },
+        { status: 400 }
+      );
     }
 
     const qrResult = await getFreshQR(barbershop.evolutionInstance);

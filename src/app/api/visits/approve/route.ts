@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { sendWhatsAppMessage } from "@/lib/evolution";
+import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
 import { buildApprovalMessage } from "@/lib/visit-messages";
 import {
   ensureDefaultService,
@@ -191,9 +191,8 @@ export async function POST(request: NextRequest) {
     if (visit.checkinMethod !== "WEB") {
       after(async () => {
         try {
-          await sendWhatsAppMessage({
-            instance: barbershop.evolutionInstance,
-            apiKey: barbershop.evolutionApiKey,
+          await sendBarbershopWhatsAppMessage({
+            barbershop,
             to: customer.whatsapp,
             message,
           });

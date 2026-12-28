@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { sendWhatsAppMessage } from "@/lib/evolution";
+import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
 
 const RejectSchema = z.object({
   visitId: z.string().min(1, "visitId es requerido"),
@@ -89,9 +89,8 @@ export async function POST(request: NextRequest) {
     if (visit.checkinMethod !== "WEB") {
       after(async () => {
         try {
-          await sendWhatsAppMessage({
-            instance: barbershop.evolutionInstance,
-            apiKey: barbershop.evolutionApiKey,
+          await sendBarbershopWhatsAppMessage({
+            barbershop,
             to: customer.whatsapp,
             message: "No pudimos validar tu check-in. Por favor, acércate a la caja. ✂️",
           });

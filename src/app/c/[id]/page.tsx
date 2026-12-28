@@ -45,6 +45,8 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
       currentBoxCode: true,
       whatsappConnected: true,
       whatsappNumber: true,
+      whatsappProvider: true,
+      connectionStatus: true,
       evolutionInstance: true,
       vertical: true,
       customTerms: true,
@@ -55,15 +57,24 @@ export default async function CheckInPage({ params, searchParams }: CheckInPageP
     redirect("/");
   }
 
-  // Estado real de la instancia: si está conectada, flujo normal por WhatsApp
-  const details = await getEvolutionInstanceDetails(barbershop.evolutionInstance);
-  const isWhatsAppOnline =
-    details.state === "open" || details.state === "connected";
+  // Estado real: Evolution consulta su instancia; Zernio usa el estado guardado
+  // (actualizado por webhooks/cron) para no tocar la instancia vieja de Evolution.
+  let isWhatsAppOnline = false;
+  let evolutionOwnerPhone: string | null = null;
+
+  if (barbershop.whatsappProvider === "ZERNIO") {
+    isWhatsAppOnline = barbershop.connectionStatus === "CONNECTED";
+  } else {
+    const details = await getEvolutionInstanceDetails(barbershop.evolutionInstance);
+    evolutionOwnerPhone = details.ownerPhone;
+    isWhatsAppOnline =
+      details.state === "open" || details.state === "connected";
+  }
 
   if (isWhatsAppOnline) {
     const phone = pickValidPhone(
       barbershop.whatsappConnected,
-      details.ownerPhone,
+      evolutionOwnerPhone,
       barbershop.whatsappNumber
     );
 

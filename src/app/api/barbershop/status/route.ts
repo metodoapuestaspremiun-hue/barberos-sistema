@@ -16,6 +16,9 @@ export async function GET(request: NextRequest) {
         evolutionInstance: true,
         connectionStatus: true,
         whatsappConnected: true,
+        whatsappNumber: true,
+        whatsappProvider: true,
+        zernioAccountId: true,
         vertical: true,
         customTerms: true,
       },
@@ -23,6 +26,22 @@ export async function GET(request: NextRequest) {
 
     if (!barbershop) {
       return NextResponse.json({ error: "Negocio no encontrado" }, { status: 404 });
+    }
+
+    if (barbershop.whatsappProvider === "ZERNIO") {
+      // Para barberías en Zernio no consultamos Evolution (ni mostramos QR).
+      // El estado se actualiza por el cron de conexiones y los webhooks.
+      const internalStatus = barbershop.connectionStatus || "DISCONNECTED";
+      return NextResponse.json({
+        status: internalStatus,
+        whatsappConnected:
+          sanitizePhone(barbershop.whatsappConnected) ||
+          sanitizePhone(barbershop.whatsappNumber),
+        barbershopId,
+        vertical: barbershop.vertical,
+        customTerms: barbershop.customTerms,
+        provider: "ZERNIO",
+      });
     }
 
     // Consultar el estado real y el número conectado directo de Evolution API
@@ -60,6 +79,7 @@ export async function GET(request: NextRequest) {
       barbershopId: barbershopId,
       vertical: barbershop.vertical,
       customTerms: barbershop.customTerms,
+      provider: barbershop.whatsappProvider || "EVOLUTION",
     });
   } catch (error) {
     console.error("[GET /api/barbershop/status] Error:", error);

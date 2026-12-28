@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  sendWhatsAppMessage,
   getEvolutionInstanceDetails,
   invalidateEvolutionInstanceDetails,
 } from "@/lib/evolution";
 import { sanitizePhone } from "@/lib/phone";
-import { performCheckIn, processCustomerReply } from "@/lib/checkin-flow";
+import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
+import { handleInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import type { Barbershop } from "@prisma/client";
 
 interface WebhookPayload {
@@ -44,18 +44,20 @@ function normalizeEvent(event: string | undefined): string {
   return (event || "").toLowerCase().replace(/[_.]/g, "");
 }
 
-type WhatsAppMessageParams = Parameters<typeof sendWhatsAppMessage>[0];
-
 /**
  * Encola el envío para después de responderle a Evolution.
  * En Vercel/serverless `after` mantiene viva la invocación hasta terminar el envío.
  */
-function sendWhatsAppAfterResponse(params: WhatsAppMessageParams) {
+function sendWhatsAppAfterResponse(params: {
+  barbershop: Barbershop;
+  to: string;
+  message: string;
+}) {
   after(async () => {
     try {
-      await sendWhatsAppMessage(params);
+      await sendBarbershopWhatsAppMessage(params);
     } catch (error) {
-      console.error("[Evolution API] Error enviando WhatsApp en segundo plano:", error);
+      console.error("[WhatsApp] Error enviando mensaje en segundo plano:", error);
     }
   });
 }
@@ -129,106 +131,24 @@ async function processMessage(payload: WebhookPayload) {
     return;
   }
 
-  // Buscar o crear cliente para esta barbería específica (multi-tenant)
-  let customer = await prisma.barberCustomer.findUnique({
-    where: {
-      barbershopId_whatsapp: {
-        barbershopId: barbershop.id,
-        whatsapp,
-      },
-    },
-    include: {
-      barbershop: true,
-      profiles: true,
-    },
-  });
+  // Chechebarber (y cualquier barbería migrada) procesa sus mensajes por Zernio.
+  // Si la instancia vieja de Evolution sigue viva, ignoramos sus eventos para evitar duplicados.
+  if (barbershop.whatsappProvider === "ZERNIO") {
+    return;
+  }
 
-  // --- FLUJO DE CHECK-IN ---
-  // Se reconoce el check-in si:
-  //  - el mensaje trae el código de caja vigente (QR en pantalla / link /c/), o
-  //  - el mensaje tiene el formato del QR ("mi código de caja es XXXX").
-  // Lo segundo permite que un QR YA IMPRESO (con un código viejo) siga funcionando
-  // para siempre, aunque el código dinámico haya rotado.
-  const currentCode = barbershop.currentBoxCode?.toUpperCase() || "";
-  const hasCurrentCode = currentCode.length > 0 && messageText.toUpperCase().includes(currentCode);
-  const looksLikeCheckin = /c[oó]digo\s+de\s+caja\s+es\s+[A-Za-z0-9]{4}\b/i.test(messageText);
-  const isCheckInMessage = hasCurrentCode || looksLikeCheckin;
-
-  // Extraer nombre público del perfil de WhatsApp (pushName)
   const pushName = payload.data?.pushName || null;
 
-  if (isCheckInMessage) {
-    if (!customer) {
-      customer = await prisma.barberCustomer.create({
-        data: {
-          barbershopId: barbershop.id,
-          whatsapp,
-          name: pushName,
-          cutsCount: 0,
-          sessionState: "IDLE",
-          profiles: {
-            create: {
-              barbershopId: barbershop.id,
-              name: pushName || "Sin Nombre",
-              cutsCount: 0,
-            }
-          }
-        },
-        include: {
-          barbershop: true,
-          profiles: true,
-        },
-      });
-    } else if (!customer.name && pushName) {
-      // Si el cliente ya existía pero no tenía nombre asignado, lo actualizamos
-      customer = await prisma.barberCustomer.update({
-        where: { id: customer.id },
-        data: { name: pushName },
-        include: {
-          barbershop: true,
-          profiles: true,
-        },
-      });
-    }
-
-    if (!customer) {
-      // Failsafe for TS
-      return NextResponse.json({ success: true });
-    }
-
-    const { reply } = await performCheckIn({
-      barbershop,
-      customer,
-      messageText,
-      channel: "whatsapp",
-    });
-
-    // PRIORIDAD 1: Enviar respuesta por WhatsApp PRIMERO (latencia mínima para el cliente)
-    sendWhatsAppAfterResponse({
-      instance: barbershop.evolutionInstance,
-      apiKey: barbershop.evolutionApiKey,
-      to: whatsapp,
-      message: reply,
-    });
-
-    return;
-  }
-
-  // Si no es CHECKIN ni genérico, validamos que el cliente exista en el sistema
-  if (!customer) {
-    return;
-  }
-
-  const { reply } = await processCustomerReply({
+  const { reply } = await handleInboundWhatsAppMessage({
     barbershop,
-    customer,
+    whatsapp,
     messageText,
+    pushName,
   });
 
   if (reply) {
     sendWhatsAppAfterResponse({
-      instance: barbershop.evolutionInstance,
-      apiKey: barbershop.evolutionApiKey,
+      barbershop,
       to: whatsapp,
       message: reply,
     });
@@ -299,7 +219,7 @@ export async function POST(request: NextRequest) {
           whatsappConnectedNumber = sanitizePhone(details.ownerPhone);
         }
 
-        if (barbershop) {
+        if (barbershop && barbershop.whatsappProvider !== "ZERNIO") {
           await prisma.barbershop.update({
             where: { id: barbershop.id },
             data: {

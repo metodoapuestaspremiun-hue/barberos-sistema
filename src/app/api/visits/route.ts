@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { sendWhatsAppMessage } from "@/lib/evolution";
+import { sendBarbershopWhatsAppMessage } from "@/lib/whatsapp-sender";
 import { getProgressBar } from "@/lib/progress";
 import { getEcuadorHour } from "@/lib/time-ec";
 import { getTenantTerms } from "@/lib/tenant-dictionary";
@@ -63,6 +63,8 @@ export async function POST(request: NextRequest) {
         requiredCuts: true,
         evolutionInstance: true,
         evolutionApiKey: true,
+        whatsappProvider: true,
+        zernioAccountId: true,
         vertical: true,
         customTerms: true,
         loyaltyTiers: true,
@@ -216,7 +218,7 @@ export async function POST(request: NextRequest) {
     ]);
 
 
-    const { requiredCuts, evolutionInstance, evolutionApiKey } = barbershop;
+    const { requiredCuts } = barbershop;
     const activeCutsCount =
       barbershop.loyaltyMode === "BY_ACCOUNT"
         ? customer.cutsCount
@@ -264,9 +266,8 @@ export async function POST(request: NextRequest) {
     // Enviar el WhatsApp después de responder al panel; `after` mantiene viva la invocación
     after(async () => {
       try {
-        await sendWhatsAppMessage({
-          instance: evolutionInstance,
-          apiKey: evolutionApiKey,
+        await sendBarbershopWhatsAppMessage({
+          barbershop,
           to: whatsapp!, // garantizado no-null en Flujo B (validado antes con isAnonymous check)
           message,
         });

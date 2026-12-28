@@ -52,6 +52,15 @@ async function runCron(request: NextRequest) {
     for (const customer of inactiveCustomers) {
       try {
         const { barbershop } = customer;
+
+        // Fase de pruebas: Chechebarber usa Zernio/Cloud API y los mensajes
+        // proactivos fuera de la ventana de 24h requieren plantilla aprobada.
+        if (barbershop.whatsappProvider === "ZERNIO") {
+          console.log(
+            `[Cron Reactivación] Omitiendo reactivación para barbería ZERNIO ${barbershop.name}`
+          );
+          continue;
+        }
         
         // Mensaje personalizado de reactivación "Te extrañamos"
         const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
@@ -109,6 +118,14 @@ async function runCron(request: NextRequest) {
 
         if (customer) {
           const { barbershop } = customer;
+
+          if (barbershop.whatsappProvider === "ZERNIO") {
+            console.log(
+              `[Cron Reactivación] Omitiendo reseña demorada para barbería ZERNIO ${barbershop.name}`
+            );
+            continue;
+          }
+
           // Generar la url acortada dinámica redirigiendo al Google Review de la barbería
           // El host vendrá del header host o por configuración de entorno
           const host = request.headers.get("host") || "www.barberosplus.com";

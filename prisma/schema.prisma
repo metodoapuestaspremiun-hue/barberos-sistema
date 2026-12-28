@@ -17,6 +17,8 @@ model Barbershop {
   whatsappNumber    String         @unique
   evolutionInstance String
   evolutionApiKey   String         @default("") // Se puede usar la global
+  whatsappProvider  String         @default("EVOLUTION") // EVOLUTION | ZERNIO
+  zernioAccountId   String?        // Solo para barberías con whatsappProvider = "ZERNIO"
   requiredCuts      Int            @default(5)
   googleMapsUrl     String?        @db.Text
   planStatus        String         @default("TRIAL")
@@ -57,6 +59,8 @@ model Barbershop {
   motorSnapshots    MotorSnapshot[]
   testExclusions    TestExclusion[]
   anonymousVisitCounter Int         @default(0) // Contador de visitas CF (Consumidor Final)
+
+  @@index([zernioAccountId])
 }
 
 model MagicToken {
