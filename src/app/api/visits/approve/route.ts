@@ -212,7 +212,13 @@ export async function POST(request: NextRequest) {
         )
           .replace(/\/$/, "")
           .replace(/^http:\/\//i, "https://");
-        const allStaffHavePhoto = staffMembers.every((staff) => !!staff.photoUrl);
+        const hasCarouselCompatiblePhoto = (photoUrl: string | null) =>
+          !!photoUrl &&
+          (photoUrl.startsWith("https://") ||
+            /^data:image\/(jpeg|jpg|png);base64,/i.test(photoUrl));
+        const allStaffHavePhoto = staffMembers.every((staff) =>
+          hasCarouselCompatiblePhoto(staff.photoUrl)
+        );
 
         if (allStaffHavePhoto && staffMembers.length >= 2) {
           reply = buildStaffCarouselReply(
