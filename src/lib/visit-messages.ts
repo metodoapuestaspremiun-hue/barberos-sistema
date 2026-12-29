@@ -135,3 +135,95 @@ export function buildApprovalMessage(params: {
 
   return message;
 }
+
+/**
+ * Versión compacta del mensaje de aprobación para WhatsApp interactivo
+ * (solo Chechebarber/Zernio): menos texto, misma información clave.
+ */
+export function buildCompactApprovalMessage(params: {
+  barbershop: ApprovalBarbershop;
+  customer: ApprovalCustomer;
+  profile: ApprovalProfile | null;
+  staffMembers: StaffMember[];
+  staffId?: string | null;
+  service?: ApprovalServiceInfo | null;
+}): string {
+  const { barbershop, customer, profile, staffMembers, staffId, service } = params;
+  const alreadyHasStaff = !!staffId;
+  const hasStaffOptions = staffMembers.length > 0 && !alreadyHasStaff;
+  const lines: string[] = ["✂️ ¡Check-in aprobado!", ""];
+
+  if (service?.isMultiService) {
+    const requiredCuts = Math.max(1, service.requiredCuts);
+    const cutsInCurrentCycle =
+      service.cutsCount > 0 && service.cutsCount % requiredCuts === 0
+        ? requiredCuts
+        : service.cutsCount % requiredCuts;
+    const progressBar = getProgressBar(
+      cutsInCurrentCycle,
+      requiredCuts,
+      "modern"
+    );
+    const remaining = requiredCuts - cutsInCurrentCycle;
+
+    lines.push(`📋 ${service.name}`);
+    lines.push(`📊 ${progressBar}`);
+    lines.push(
+      remaining > 0
+        ? `Te faltan ${remaining} para tu premio.`
+        : "🎉 ¡Premio listo! Reclámalo en caja."
+    );
+  } else {
+    const requiredCuts = Math.max(1, barbershop.requiredCuts);
+    const activeCutsCount =
+      barbershop.loyaltyMode === "BY_ACCOUNT"
+        ? customer.cutsCount
+        : (profile?.cutsCount ?? customer.cutsCount);
+
+    if (parseLoyaltyTiers(barbershop.loyaltyTiers) || barbershop.customTerms) {
+      const terms = getTenantTerms(barbershop.vertical, barbershop.customTerms);
+      const tiers = resolveLoyaltyTiers(barbershop);
+      const nextTier = tiers.find((tier) => tier.threshold > activeCutsCount);
+      lines.push(`🎁 ${activeCutsCount} ${terms.rewardUnitPlural}`);
+      lines.push(
+        nextTier
+          ? `Próximo beneficio: ${nextTier.label}`
+          : "🎉 ¡Premio listo! Reclámalo en caja."
+      );
+    } else {
+      const cutsInCurrentCycle =
+        customer.cutsCount % requiredCuts === 0 && customer.cutsCount > 0
+          ? requiredCuts
+          : customer.cutsCount % requiredCuts;
+      const progressBar = getProgressBar(
+        cutsInCurrentCycle,
+        requiredCuts,
+        "modern"
+      );
+      const remaining = requiredCuts - cutsInCurrentCycle;
+
+      lines.push(`📊 ${progressBar}`);
+      lines.push(
+        remaining > 0
+          ? `Te faltan ${remaining} cortes para tu premio.`
+          : "🎉 ¡Premio listo! Reclámalo en caja."
+      );
+    }
+  }
+
+  lines.push("");
+  if (hasStaffOptions) {
+    lines.push("¿Quién te atendió hoy?");
+  } else {
+    const assignedStaff = staffId
+      ? staffMembers.find((s) => s.id === staffId)
+      : null;
+    lines.push(
+      assignedStaff
+        ? `⭐ ¿Cómo calificas tu servicio con ${assignedStaff.name}?`
+        : "⭐ ¿Cómo calificas la atención de hoy?"
+    );
+  }
+
+  return lines.join("\n");
+}

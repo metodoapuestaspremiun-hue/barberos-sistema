@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -32,13 +33,21 @@ export async function GET(
       return new NextResponse(null, { status: 404 });
     }
 
-    const mime = match[1];
     const bytes = Buffer.from(match[2], "base64");
 
-    return new NextResponse(new Uint8Array(bytes), {
+    // WhatsApp Cloud API acepta JPEG/PNG en imágenes de cabecera. Convertimos
+    // cualquier formato (incluido webp) a JPEG optimizado para que Meta pueda
+    // descargarla sin problemas y con un tamaño razonable.
+    const normalizedImage = await sharp(bytes)
+      .rotate()
+      .resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .toBuffer();
+
+    return new NextResponse(new Uint8Array(normalizedImage), {
       status: 200,
       headers: {
-        "Content-Type": mime,
+        "Content-Type": "image/jpeg",
         "Cache-Control": "public, max-age=300",
       },
     });

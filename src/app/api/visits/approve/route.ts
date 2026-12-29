@@ -2,9 +2,13 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sendBarbershopWhatsAppReply } from "@/lib/whatsapp-sender";
-import { buildApprovalMessage } from "@/lib/visit-messages";
+import {
+  buildApprovalMessage,
+  buildCompactApprovalMessage,
+} from "@/lib/visit-messages";
 import {
   buildRatingListReply,
+  buildStaffCarouselReply,
   buildStaffListReply,
   type WhatsAppReply,
 } from "@/lib/whatsapp-reply";
@@ -179,7 +183,7 @@ export async function POST(request: NextRequest) {
     const canUseInteractiveStaffList =
       isZernio && hasStaffOptions && staffMembers.length <= 10;
 
-    const message = buildApprovalMessage({
+    const approvalParams = {
       barbershop,
       customer: updatedCustomer,
       profile: updatedProfile,
@@ -194,20 +198,34 @@ export async function POST(request: NextRequest) {
             isMultiService: true,
           }
         : null,
-      options: isZernio
-        ? {
-            progressStyle: "modern",
-            ...(canUseInteractiveStaffList
-              ? { staffPrompt: "question" as const }
-              : {}),
-          }
-        : undefined,
-    });
+    };
+
+    const message = isZernio
+      ? buildCompactApprovalMessage(approvalParams)
+      : buildApprovalMessage(approvalParams);
 
     let reply: WhatsAppReply = { type: "text", text: message };
     if (isZernio) {
       if (canUseInteractiveStaffList) {
-        reply = buildStaffListReply(message, staffMembers);
+        const baseUrl = (
+          process.env.NEXT_PUBLIC_BASE_URL || "https://www.barberosplus.com"
+        )
+          .replace(/\/$/, "")
+          .replace(/^http:\/\//i, "https://");
+        const allStaffHavePhoto = staffMembers.every((staff) => !!staff.photoUrl);
+
+        if (allStaffHavePhoto && staffMembers.length >= 2) {
+          reply = buildStaffCarouselReply(
+            message,
+            staffMembers.map((staff) => ({
+              id: staff.id,
+              name: staff.name,
+              imageUrl: `${baseUrl}/api/webchat/${barbershop.id}/staff-photo/${staff.id}`,
+            }))
+          );
+        } else {
+          reply = buildStaffListReply(message, staffMembers);
+        }
       } else if (!hasStaffOptions) {
         reply = buildRatingListReply(message);
       }

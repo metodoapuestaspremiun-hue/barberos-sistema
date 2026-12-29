@@ -245,7 +245,10 @@ export async function processCustomerReply(params: {
       }),
     ]);
 
-    const ratingPrompt = `¡Excelente! Por último, del 1 al 5, ¿cómo calificas tu servicio con ${selectedStaff ? selectedStaff.name : "nosotros"} hoy? ⭐`;
+    const staffName = selectedStaff ? selectedStaff.name : "nosotros";
+    const ratingPrompt = isZernio
+      ? `⭐ ¿Cómo calificas tu servicio con ${staffName}?`
+      : `¡Excelente! Por último, del 1 al 5, ¿cómo calificas tu servicio con ${staffName} hoy? ⭐`;
     return {
       reply: ratingPrompt,
       replyPayload: isZernio ? buildRatingListReply(ratingPrompt) : null,
@@ -363,7 +366,7 @@ export async function processCustomerReply(params: {
         isZernio && /^https?:\/\//i.test(ctaUrl)
           ? {
               type: "cta_url",
-              text: "¡Nos alegra muchísimo que tu experiencia haya sido de 5 estrellas! ⭐⭐⭐⭐⭐\n\n¿Nos ayudarías dejando tu opinión pública en Google? Solo toma 10 segundos.\n\n¡Gracias por preferirnos! ✂️",
+              text: "⭐ ¡Gracias por tu 5 estrellas!\n\n¿Nos ayudas con una reseña en Google?",
               buttonLabel: "Dejar reseña",
               url: ctaUrl,
             }
@@ -373,8 +376,9 @@ export async function processCustomerReply(params: {
     }
 
     return {
-      reply:
-        "Queremos darte siempre un servicio de 5 estrellas. 💬 ¿Nos podrías contar brevemente qué ocurrió o qué podemos mejorar para tu próxima visita?",
+      reply: isZernio
+        ? "¿Qué podríamos mejorar? Cuéntanos brevemente. 💬"
+        : "Queremos darte siempre un servicio de 5 estrellas. 💬 ¿Nos podrías contar brevemente qué ocurrió o qué podemos mejorar para tu próxima visita?",
     };
   }
 

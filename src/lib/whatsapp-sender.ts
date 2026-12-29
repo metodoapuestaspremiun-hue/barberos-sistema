@@ -159,5 +159,45 @@ export async function sendBarbershopWhatsAppReply(params: {
         },
       });
       return;
+
+    case "carousel": {
+      const cards = reply.cards.slice(0, 10);
+      if (cards.length < 2) {
+        await sendZernioPayload({ accountId, to, message: reply.text });
+        return;
+      }
+
+      await sendZernioPayload({
+        accountId,
+        to,
+        interactive: {
+          type: "carousel",
+          body: { text: truncateText(reply.text, 1024) },
+          action: {
+            cards: cards.map((card, index) => ({
+              card_index: index,
+              type: "cta_url",
+              header: {
+                type: "image",
+                image: { link: card.imageUrl },
+              },
+              body: { text: truncateText(card.body, 1024) },
+              action: {
+                buttons: [
+                  {
+                    type: "quick_reply",
+                    quick_reply: {
+                      id: card.id,
+                      title: truncateText(card.buttonLabel, 20),
+                    },
+                  },
+                ],
+              },
+            })),
+          },
+        },
+      });
+      return;
+    }
   }
 }

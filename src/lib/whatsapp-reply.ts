@@ -23,7 +23,17 @@ export type WhatsAppReply =
       buttonLabel: string;
       sections: WhatsAppReplySection[];
     }
-  | { type: "cta_url"; text: string; buttonLabel: string; url: string };
+  | { type: "cta_url"; text: string; buttonLabel: string; url: string }
+  | {
+      type: "carousel";
+      text: string;
+      cards: Array<{
+        id: string;
+        body: string;
+        imageUrl: string;
+        buttonLabel: string;
+      }>;
+    };
 
 export const STAFF_ID_PREFIX = "staff_";
 export const RATING_ID_PREFIX = "rating_";
@@ -48,6 +58,22 @@ export function buildStaffListReply(
     text: truncateText(body, 1024),
     buttonLabel: "Elegir barbero",
     sections: [{ title: "Barberos", rows }],
+  };
+}
+
+export function buildStaffCarouselReply(
+  body: string,
+  staffMembers: Array<{ id: string; name: string; imageUrl: string }>
+): WhatsAppReply {
+  return {
+    type: "carousel",
+    text: truncateText(body, 1024),
+    cards: staffMembers.slice(0, 10).map((staff) => ({
+      id: `${STAFF_ID_PREFIX}${staff.id}`,
+      body: `*${truncateText(staff.name, 60)}*`,
+      imageUrl: staff.imageUrl,
+      buttonLabel: "Elegir",
+    })),
   };
 }
 
@@ -103,5 +129,9 @@ export function replyToPlainText(reply: WhatsAppReply): string {
     }
     case "cta_url":
       return `${reply.text}\n\n👉 ${reply.url}`;
+    case "carousel":
+      return `${reply.text}\n\n${reply.cards
+        .map((card, index) => `${index + 1}. ${card.body.replace(/\*/g, "")}`)
+        .join("\n")}`;
   }
 }
